@@ -7,7 +7,7 @@
 // 只读，零依赖；路径穿越一律 404。
 
 import { createServer } from "node:http";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -41,8 +41,19 @@ function parseArgs(argv) {
 export function createStaticServer({ root = "public" } = {}) {
   const rootDir = resolve(root);
   return createServer((request, response) => {
-    const url = new URL(request.url, "http://localhost");
-    let pathname = decodeURIComponent(url.pathname);
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    } catch {
+      response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      response.end("invalid path");
+      return;
+    }
+    if (pathname.includes("\0")) {
+      response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      response.end("invalid path");
+      return;
+    }
     if (pathname.endsWith("/")) pathname += "index.html";
     const relative = normalize(pathname).replace(/^([/\\])+/, "");
     const full = join(rootDir, relative);
@@ -51,7 +62,21 @@ export function createStaticServer({ root = "public" } = {}) {
       response.end("not found");
       return;
     }
-    if (!existsSync(full) || !statSync(full).isFile()) {
+    let fd;
+    let body;
+    try {
+      fd = openSync(full, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+      if (fstatSync(fd).isFile()) body = readFileSync(fd);
+    } catch (error) {
+      if (!["ENOENT", "ENOTDIR", "EISDIR"].includes(error.code)) {
+        response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        response.end("file unavailable");
+        return;
+      }
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+    if (body === undefined) {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       response.end(`not found: ${pathname}`);
       return;
@@ -61,7 +86,7 @@ export function createStaticServer({ root = "public" } = {}) {
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
     });
-    response.end(readFileSync(full));
+    response.end(body);
   });
 }
 

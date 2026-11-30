@@ -45,7 +45,7 @@ export function deployedMatches({ deployed, upstream, portalCommit }) {
   for (const [label, was, now] of pairs) {
     if (!now) return { match: false, why: `这次构建的 ${label} 是空的（拿不到上游 HEAD / 没传 --portal-commit），无法确认是否一致` };
     if (!was) return { match: false, why: `线上 portal.json 没有 ${label}（旧产物），需要重建一次` };
-    if (String(was) !== String(now)) return { match: false, why: `${label} 变了：线上 ${String(was).slice(0, 12)}… → 现在 ${String(now).slice(0, 12)}…` };
+    if (String(was) !== String(now)) return { match: false, why: `${label} 变了，需要重建` };
   }
   return { match: true, why: "上游两个仓的 HEAD 与本仓 commit 都和线上一致，直接复用已发布的产物" };
 }
@@ -120,9 +120,10 @@ async function main(argv) {
 }
 
 function report(decision, args) {
-  process.stdout.write(`build=${decision.build} reason=${decision.reason}\n`);
+  const reason = decision.reason.replace(/[\r\n]/g, " ");
+  process.stdout.write(`build=${decision.build} reason=${reason}\n`);
   if (args.githubOutput && process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `build=${decision.build}\nreason=${decision.reason}\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `build=${decision.build}\nreason=${reason}\n`);
   }
   return 0;
 }

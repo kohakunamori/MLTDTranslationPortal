@@ -65,9 +65,10 @@ function readBody(request) {
 }
 
 function bearerToken(request) {
-  const raw = request.headers.authorization || "";
-  const match = /^Bearer\s+(.+)$/i.exec(Array.isArray(raw) ? raw[0] : raw);
-  return match ? match[1].trim() : "";
+  const header = request.headers.authorization;
+  const value = (Array.isArray(header) ? header[0] : header) ?? "";
+  if (value.slice(0, 6).toLowerCase() !== "bearer" || !/\s/.test(value.charAt(6))) return "";
+  return value.slice(7).trim();
 }
 
 function sendJson(response, status, payload) {

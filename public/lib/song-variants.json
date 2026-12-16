@@ -2,7 +2,7 @@
  "schema_version": 1,
  "note": "曲目名称与版本对照。",
  "source": {
-  "asset_version": "1079890"
+  "asset_version": "1079950"
  },
  "songs": {
   "aftspt": {
@@ -3821,6 +3821,12 @@
    36,
    52,
    33
+  ],
+  "gradat": [
+   33,
+   34,
+   31,
+   41
   ],
   "grwstm": [
    14,

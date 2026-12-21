@@ -1,7 +1,7 @@
-import { IDOLS, SPEAKERS } from "../public/lib/terms.js";
-import { groupSongs } from "../public/lib/songs.js";
-import { readableLabel } from "../public/lib/library.js";
-import { buildBloom } from "../public/lib/search-core.js";
+import { IDOLS, SPEAKERS } from "../src/lib/terms.ts";
+import { groupSongs } from "../src/lib/songs.ts";
+import { readableLabel } from "../src/lib/library.ts";
+import { buildBloom } from "../src/lib/search-core.ts";
 
 const people = new Map(IDOLS.map((x) => [x.code, x]));
 for (const [code, value] of Object.entries(SPEAKERS)) if (/^20\d/.test(code)) {

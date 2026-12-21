@@ -9,9 +9,10 @@
 
 ## 架构边界
 
-- **纯静态前端（`public/`）+ 离线构建产物（`public/data/`）**：全部读取请求仅依赖静态 JSON 分片与软链媒体文件；站内不设账户体系或中心化数据库。
-- **可选同源写入中继（`scripts/relay.mjs` + `scripts/relay-core.mjs`）**：当页面访问同源 `POST /api/edit` 且可用时，中继在隔离的可写仓库副本上拉取最新上游，使用 `applyJsonlRowEdit()` 单遍字节级拼接目标行，并在行内原本带有 `translation_stage` 时自动推进为 `human_translated`，提交并推送后立即丢弃请求头中的 Token；遇到 `no_route`（如 GitHub Pages）时自动退回浏览器直连 GitHub Contents API。
-- **缓存版本清单（`/version.json`）**：页面入口读取 `/version.json` 获取短提交哈希并以 `v/<sha>/app.js` 加载模块树，避免 CDN 缓存陈旧脚本。
+- **严格 TypeScript + Preact + Vite 静态前端**：`src/` 是唯一的浏览器运行时源码；Vite 将页面、模块 Worker、样式与 `public/data/**` 一起打包到带内容哈希的生产资产中。部署站点只提供静态文件，不要求前端服务端、账户体系或中心化数据库。
+- **Go 静态数据生成**：`cmd/mltd-portal build-data` 通过 `internal/builddata` 读取两个上游翻译仓库的本地检出，校验、生成并以原子方式替换 `public/data/**`。生产构建顺序固定为先生成数据，再由 Vite 复制并打包到 `_site/`。
+- **可选同源 Go 写入中继**：`cmd/mltd-portal relay` 通过 `internal/relay` 提供 `POST /api/edit` 与健康检查。中继只在登记过的本地可写仓库副本中拉取最新上游，按源文哈希和版本守卫执行字节级单行或清单修改，提交并快进推送；浏览器 Token 仅随当次请求使用并从错误信息中清除。没有中继路由时，浏览器传输层自动退回 GitHub Contents API 直连。
+- **本地个性化与凭据边界**：收藏和阅读进度只保存在浏览器本地；GitHub PAT、可选 AI 配置和图片写入权限不进入静态数据、URL 或构建产物。中继的仓库映射与部署配置属于本地环境，不写入公开文档或页面。
 
 ## 核心用户旅程与交互契约
 

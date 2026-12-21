@@ -1,63 +1,129 @@
 # 仓库模块化架构
 
-本仓库保持零构建依赖，但按职责划分模块。入口文件负责编排，纯逻辑模块不依赖 DOM、网络或进程环境，适配器负责把副作用接到外部系统。
+仓库由三个可独立验证的部分组成：
 
-## 分层
+- 严格 TypeScript + Preact 的浏览器应用，由 Vite 构建为静态站点。
+- Go 命令 `cmd/mltd-portal build-data`，读取上游翻译仓库并生成 `public/data/**`。
+- Go 命令 `cmd/mltd-portal relay`，为自托管站点提供可选、受限的同源写入中继。
+
+生产数据生成和中继不依赖 Python 或 Node 服务。Node.js 用于 Vite 构建、图片发布辅助工具和跨实现契约测试。
+
+## 运行时分层
 
 ```text
-领域事实
-  public/lib/terms.js
-  public/lib/taxonomy.js
+共享领域事实
+  shared/facts.json
+  shared/song-variants.json
+  shared/image-compositions.json
        ↓
-纯数据逻辑
-  public/lib/data.js         静态数据读取、索引解析、筛选
-  public/lib/pagination.js   通用分页
-  public/lib/read-stats.js   阅读页计数与增量合并
+严格 TypeScript 纯逻辑与数据层
+  src/lib/terms.ts
+  src/lib/taxonomy.ts
+  src/lib/data.ts
+  src/lib/library.ts
+  src/lib/songs.ts
+  src/lib/pagination.ts
+  src/lib/read-stats.ts
        ↓
-浏览器界面工具
-  public/lib/ui.js           DOM 工具与安全文本渲染
-  public/app.js              路由、状态、视图和事件绑定
-
-生成管线
-  scripts/build_data.mjs     参数解析与管线编排
-  scripts/fs-utils.mjs       确定性文件遍历
-  scripts/output-sink.mjs    收集、写盘、漂移比较、原子替换
+浏览器适配与界面
+  src/main.tsx              Preact 挂载与启动失败回退
+  src/Shell.tsx             应用外壳
+  src/app.ts                路由、状态、视图编排与事件绑定
+  src/lib/*-ui.ts           DOM、图片、写入等浏览器适配
        ↓
-  public/data/**              版本化静态数据产物
-
-写入边界
-  public/lib/token-storage.js 本机 Token 存取
-  public/lib/github-write.js 纯文本编辑、校验与 GitHub Contents API
-  public/lib/relay-write.js  中继选择与浏览器退路
-  scripts/relay-core.mjs    服务端 git/写入服务（可独立测试）
-  scripts/relay.mjs          HTTP 适配与进程生命周期
+  index.html + Vite         `_site/` 静态生产产物
 ```
 
-## 依赖规则
+`src/lib/search-worker.ts` 是模块 Worker，源码通过 `import.meta.url` 创建并由 Vite 按模块 Worker 打包。生产入口和 Worker 都来自 `src/`，不再维护可单独加载的浏览器脚本副本。
 
-- `public/lib` 的纯模块只能依赖领域事实或同层纯模块；不能读取 DOM、读取文件、启动网络请求或写日志。
-- `public/app.js` 是浏览器组合根。视图函数可以依赖纯模块，但纯模块不能反向导入 `app.js`。
-- `scripts/build_data.mjs` 只编排输入、转换和输出；文件系统行为集中在 `fs-utils.mjs` 与 `output-sink.mjs`。
-- GitHub、中继、静态服务器和 CI 判断都属于适配器。新增外部服务时，应新增适配器并保持领域逻辑不变。
-- 上游写入状态由 `github-write.js` 的 `normalizeWriteStatus` 统一校验；浏览器直连和中继保留各自的错误文案。`not_needed` 是展示派生状态，不能写回；已有上游状态词汇保持兼容。
-- 生成数据的 schema 由 `docs/DATA-CONTRACT.md` 约束；模块之间传递对象时不得依赖隐式字段或页面状态。
+`vite.config.ts` 使用相对 `base`，以便部署在子路径；`publicDir: public` 使生成数据和人工维护的静态资源一起进入构建；生产目录固定为 `_site`，并输出构建清单和带内容哈希的资产。
 
-## 事实来源与生产消费者
+## 数据生成
 
-`terms.js` 的主曲名表、补充表和人工覆盖项有明确优先级；LocalServer 导出的 `song-variants.json` 提供 `songs`（日文曲名、正整数曲目编号、属性）、`variants`（版本关系）和 `default_singers`（每个版本的默认演唱成员）。`song-metadata.js` 在一处组合这些事实：抓包更新日文名、编号与属性，本地保留人工中文译名；没有抓包资料时使用静态表。临时核实的新曲及其演唱成员放在 `SONG_MASTER_EXTRA`，同资源的抓包演唱名单优先，扩展版本不借用主版本名单。不能把不同字段或补充规则当作重复副本删除。
+```text
+上游 Assets / Client 本地检出
+       ↓
+cmd/mltd-portal
+       ↓
+internal/builddata
+  cli.go / generator.go       参数、管线、产物编排
+  shared.go                   `shared/` 内嵌事实
+  metadata.go / library.go    曲目、偶像、专题与搜索数据
+  images.go                   图片、拼接和投稿索引
+  validation.go               计数、路径、哈希与引用校验
+       ↓
+public/data/**                确定性 JSON 分片
+       ↓
+Vite                          `_site/` 生产静态站点
+```
 
-生成器逐个检查实际歌词资源（跨页去重），在 `portal.json.song_metadata` 中记录缺失曲名、默认演唱名单和自动识别的曲目。iGP 独唱的官方角色资源只有一个曲名条目、且曲名经 Unicode 和空白规整后完整出现在对应歌词中时，可以自动补曲名并记录来源；不推测歌曲编号、属性或演唱名单。其他未知曲目显示“曲名待确认”，继续更新其余内容，并在产物和日志中列出，待曲目资料同步后自动恢复正式名称。需要完整曲名的校验可传 `--require-complete-songs`，或使用 `--strict` 将警告视为失败；其他数据校验仍会阻止错误产物发布。
+本地位置统一使用命令行参数或环境配置；生成器只读上游检出，不写上游。正常模式先写暂存目录，全部成功后再原子替换目标目录；`--check` 只比较现有产物与预期，不写入，并在漂移时以状态码 2 退出。`--hydrate-originals` 是显式写入媒体的恢复模式，不能与 `--check` 同用。
 
-生产调度和托管配置由本仓之外的运维环境管理；本站生成与同源中继复用本仓逻辑。读取上游与写入上游的检出分别服务定时生成和 git 提交，保留各自职责。旧的 Pages 工作流及离线导入工具已退役，不属于这些生产调用链。
+常用入口：
+
+```sh
+npm run data
+npm run data:check
+npm run build
+```
+
+`npm run data` 生成 `public/data/**`；`npm run build` 只负责 Vite 打包，因此生产构建顺序必须是先生成数据，再构建站点。图片媒体的复制或挂载发生在数据生成之后、生产打包之前，具体流程见 [IMAGES.md](IMAGES.md)。
+
+数据 schema、分页和页面字段的兼容约束继续由生成器契约测试与前端契约测试共同守护。生成失败不能留下半份目录。
+
+## 共享事实与生产消费者
+
+`shared/facts.json` 是术语、分类和领域元数据的单一静态事实源，TypeScript 的 `terms.ts`、`taxonomy.ts` 与 Go 生成器都消费它。
+
+`shared/song-variants.json` 提供歌曲、版本关系和默认演唱成员；TypeScript 的 `song-metadata.ts` 与 Go 的元数据生成复用同一份事实。人工中文译名与补充覆盖仍在明确的 TypeScript 模块中维护。生成器逐个检查实际歌词资源，在 `portal.json.song_metadata` 记录缺失曲名、默认演唱名单和自动识别结果；不能确认的编号、属性或演唱成员不会被推测。
+
+`shared/image-compositions.json` 保存以原图 SHA-256 绑定的完整图拼接布局，TypeScript 图片渲染与 Go 图片索引共同消费。该文件不包含下载地址、模型输出或审核状态。
+
+不能把不同字段、补充规则或测试 oracle 当作重复副本删除。修改共享事实时必须同时运行读取它的 TypeScript、Go 和契约测试。
+
+## 写入边界
+
+```text
+浏览器操作
+  src/lib/token-storage.ts       本机 Token
+  src/lib/github-write.ts        字节级编辑、哈希与 GitHub API
+  src/lib/relay-write.ts         中继优先、GitHub 直连退路
+       ↓ 可选 POST /api/edit
+cmd/mltd-portal relay
+       ↓
+internal/relay
+  core.go       配置、git 子进程、仓库锁与提交
+  http.go       路由、认证头、请求限制和错误响应
+  patch.go      JSONL / manifest 字节级补丁
+  errors.go     稳定错误码与凭据清洗
+```
+
+中继启动必须提供 `RELAY_REPOS` 映射。值是已存在的本地可写仓库检出，键是页面写入请求使用的仓库标识；未登记仓库、非约定路径和越界请求都会被拒绝。`RELAY_HOST`、`RELAY_PORT`、`RELAY_BRANCH`、`RELAY_MAX_BODY`、`RELAY_GIT_TIMEOUT_MS` 和 `RELAY_PATH_PREFIXES` 只用于运行限制与部署适配。
+
+中继从请求的 `Authorization: Bearer` 头取 GitHub Token，只将其传给当次 git 操作，不写入磁盘或响应；错误文本经过清洗。浏览器 Token、AI 密钥和中继仓库映射都不能进入静态数据或提交到仓库。
+
+`POST /api/edit` 是唯一写入路由，`GET /api/health` 只用于自托管健康检查。站点没有中继时，浏览器必须把路由级 `no_route` 或连接失败与业务拒绝区分开，并回退到 GitHub Contents API。`source_changed`、`not_found`、`ambiguous`、`forbidden` 等业务错误不能触发自动直连重试。
+
+## 测试与 oracle 放置
+
+- `internal/**/*_test.go` 是 Go 生成器、补丁、HTTP 和仓库行为的直接测试。
+- `test/*.mjs` 是无浏览器契约测试，覆盖 TypeScript 数据、搜索、写入、图片和前端产物。
+- `test_helpers/fixtures/**` 是合成的上游仓库夹具，不是产品数据；测试不能写入真实上游。
+- `test_helpers/node-generator.mjs` 及其直接导入的 Node 生成支持模块保留为迁移期的行为 oracle，只由数据契约测试使用。`scripts/` 中的拼接布局导入和媒体发布工具是显式构建期辅助入口；这些 Node 代码都不会成为站点运行时或常驻服务。
+- `test_helpers/native-cli.mjs` 在测试期间构建真实 Go 可执行文件，用于 CLI 退出码、漂移、分页和失败关闭测试。
+- `test_helpers/relay_driver/main.go` 把既有的 JavaScript 契约断言连接到 Go 中继实现；测试自行启动进程并使用临时仓库和临时端口。
+
+跨实现测试通过同一输入比较 Go 产物、TypeScript 读取行为和旧 oracle 的稳定输出。测试成功不意味着 oracle 可以重新成为生产入口；发现契约冲突时，按既有公开数据契约修复实现。测试接入调整只负责连接新的源码与入口，保留原断言与夹具。
 
 ## 扩展方式
 
-- 新增筛选或排序：扩展 `public/lib/data.js` 的纯函数，并给它增加无浏览器测试。
-- 新增页面：在 `app.js` 注册路由和视图，复用 `ui.js`、`pagination.js`，不要复制 DOM/分页工具。
-- 新增上游资源类型：在 `taxonomy.js` 增加规则，在生成器管线加入适配器，保持输出记录格式稳定。
-- 新增写入目标：实现与 `commitLineEdit` 相同的“读取、校验源文哈希、单次提交”协议，不把凭据或网络细节带进纯编辑逻辑。
-- 任何模块拆分都必须保留现有契约测试，并为新边界增加直接测试；`npm test` 是合并前的最低门槛。
+- 新增筛选或排序：扩展 `src/lib/data.ts` 或对应纯模块，并增加无浏览器测试。
+- 新增页面：在 `src/app.ts` 注册路由与控制器，在 Preact 外壳中提供挂载点；复用现有 UI、分页和状态模块。
+- 新增 Worker：使用 `import.meta.url` 创建模块 Worker，并验证 Vite 生产产物中的实际 Worker URL，而不是依赖开发服务器路径。
+- 新增上游资源类型：更新 `shared/facts.json` 的分类事实及消费它的 TypeScript 类型与 Go 适配器，保持输出格式稳定。
+- 新增写入目标：保持“读取、校验源文哈希或版本、单次提交”的协议；凭据和网络细节留在适配器，不进入纯编辑逻辑。
+- 新增共享事实：放在 `shared/`，让 TypeScript 与 Go 消费者显式读取；不要维护第二份手写事实。
 
 ## 当前验证
 
-前端契约测试会检查入口 import、DOM id、静态路径和生成产物；生成器契约测试覆盖确定性、分页、对账和失败关闭；写入与中继测试覆盖字节级修改、权限、冲突和路径安全。
+`npm test` 是合并前统一入口，依次运行 Go 测试、严格 TypeScript 检查、数据契约、前端契约、写入契约和中继契约。CI 使用 Node.js 22、`go.mod` 指定的 Go 工具链和同一命令。任何未移植错误、未跑通的生产构建或失败的跨实现断言都应作为真实限制报告，不能用放宽断言或跳过测试替代。

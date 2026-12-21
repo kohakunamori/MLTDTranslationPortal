@@ -9,16 +9,17 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { buildOutputs } from "../scripts/build_data.mjs";
+import { buildOutputs } from "../test_helpers/node-generator.mjs";
 import { createStaticServer } from "../scripts/serve.mjs";
-import { applyJsonlEdit } from "../public/lib/github-write.js";
-import { filterBundles, progressPercent } from "../public/lib/data.js";
-import { paginate } from "../public/lib/pagination.js";
-import { countLines, readTotals } from "../public/lib/read-stats.js";
+import { applyJsonlEdit } from "../src/lib/github-write.ts";
+import { filterBundles, progressPercent } from "../src/lib/data.ts";
+import { paginate } from "../src/lib/pagination.ts";
+import { countLines, readTotals } from "../src/lib/read-stats.ts";
 
 const FIXTURE_ASSETS = "test_helpers/fixtures/assets-repo";
 const FIXTURE_CLIENT = "test_helpers/fixtures/client-repo";
@@ -45,11 +46,13 @@ const publicFiles = [];
     if (entry.isDirectory()) walk(full);
     else publicFiles.push(full);
   }
-})("public");
+})("src");
+publicFiles.push("index.html");
 
 const readPublic = (file) => readFileSync(file, "utf8");
-const indexHtml = readPublic("public/index.html");
-const appJs = readPublic("public/app.js");
+const entryHtml = readPublic("index.html");
+const indexHtml = entryHtml + readPublic("src/Shell.tsx");
+const appJs = readPublic("src/app.ts");
 
 // ------------------------------------------------------------------ 1. 静态化
 
@@ -57,10 +60,10 @@ ok("读取路径不依赖任何服务端接口", () => {
   // 站点必须能纯静态跑起来：读取一律走 public/data/**。
   // 写入从 2026-10 起多了一条**可选**的同源中继（只有自托管那边有），旧站点上不存在时
   // 必须自动退回浏览器直连 GitHub，所以只放行 relay-write.js 一个文件，别处照旧禁止。
-  const allowed = join("public", "lib", "relay-write.js");
+  const allowed = join("src", "lib", "relay-write.ts");
   const offenders = [];
   for (const file of publicFiles) {
-    if (!/\.(js|html|css)$/i.test(file)) continue;
+    if (!/\.(ts|tsx|html|css)$/i.test(file)) continue;
     if (file === allowed) continue;
     const text = readPublic(file);
     for (const pattern of [/["'`]\/api\//, /\bfetch\(["'`]\/api/]) {
@@ -71,7 +74,7 @@ ok("读取路径不依赖任何服务端接口", () => {
 });
 
 ok("中继只是可选传输，缺席时退回浏览器直连", () => {
-  const relay = readPublic(join("public", "lib", "relay-write.js"));
+  const relay = readPublic(join("src", "lib", "relay-write.ts"));
   assert.ok(relay.includes("commitLineEdit"), "relay-write.js 必须保留直连实现作为退路");
   assert.ok(relay.includes("no_route"), "缺席判定要看路由级 404，不能把业务错误当成没有中继");
   assert.ok(!appJs.includes("/api/"), "app.js 不该自己拼接口地址，传输细节留在 lib 里");
@@ -82,16 +85,16 @@ ok("没有 Worker / D1 / 协作时代的残留标识", () => {
   const banned = ["MLTDContribution", "resource_hub", "github-contribution", "wrangler", "env.DB", "PUBLICATION_BUCKET", "csrf", "PR 提案"];
   const offenders = [];
   for (const file of publicFiles) {
-    if (!/\.(js|html|css)$/i.test(file)) continue;
+    if (!/\.(ts|tsx|html|css)$/i.test(file)) continue;
     const text = readPublic(file);
     for (const token of banned) if (text.includes(token)) offenders.push(`${file} 含 ${token}`);
   }
   assert.deepEqual(offenders, []);
 });
 
-ok("不使用 XMLHttpRequest / document.cookie / localStorage 明文外发", () => {
+ok("不使用 XMLHttpRequest / document.cookie", () => {
   for (const file of publicFiles) {
-    if (!file.endsWith(".js")) continue;
+    if (!file.endsWith(".ts")) continue;
     const text = readPublic(file);
     assert.ok(!text.includes("XMLHttpRequest"), `${file} 用了 XMLHttpRequest`);
     assert.ok(!text.includes("document.cookie"), `${file} 读了 cookie`);
@@ -103,7 +106,7 @@ ok("app.js 的 import 全部指向存在的文件", () => {
   assert.ok(specifiers.length >= 5, "app.js 应该 import 数据层与两个可选模块");
   for (const specifier of specifiers) {
     assert.ok(specifier.startsWith("./"), `${specifier} 必须是相对路径（Pages 子路径部署）`);
-    const full = join("public", specifier.replace(/^\.\//, ""));
+    const full = join("src", specifier.replace(/^\.\//, ""));
     assert.ok(existsSync(full), `${specifier} 指向的文件不存在`);
   }
 });
@@ -114,7 +117,7 @@ const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((match) =
 
 ok("app.js 引用的每个 DOM id 都存在于 index.html", () => {
   const referenced = new Set();
-  for (const match of appJs.matchAll(/\$\("([^"]+)"\)/g)) referenced.add(match[1]);
+  for (const match of appJs.matchAll(/\$(?:<[^>]+>)?\("([^"]+)"\)/g)) referenced.add(match[1]);
   for (const match of appJs.matchAll(/getElementById\("([^"]+)"\)/g)) referenced.add(match[1]);
   const missing = [...referenced].filter((id) => !htmlIds.has(id));
   assert.deepEqual(missing, [], `index.html 缺少这些 id：${missing.join(", ")}`);
@@ -140,9 +143,9 @@ ok("页面不再加载被删除的脚本", () => {
   assert.ok(!indexHtml.includes("github-contribution.js"));
   assert.ok(!indexHtml.includes("resource_hub.js"));
   const scripts = [...indexHtml.matchAll(/<script[^>]*src="([^"]+)"/g)].map((match) => match[1]);
-  for (const src of scripts) assert.ok(existsSync(join("public", src)), `${src} 不存在`);
+  for (const src of scripts) assert.ok(existsSync(src.replace(/^\//, "")), `${src} 不存在`);
   const styles = [...indexHtml.matchAll(/<link[^>]*href="([^"]+)"/g)].map((match) => match[1]).filter((href) => !href.startsWith("http"));
-  for (const href of styles) assert.ok(existsSync(join("public", href)), `${href} 不存在`);
+  for (const href of styles) assert.ok(existsSync(href.replace(/^\//, "")), `${href} 不存在`);
 });
 
 // ------------------------------------------------------------------ 临时站点（真实生成的产物）
@@ -150,9 +153,11 @@ ok("页面不再加载被删除的脚本", () => {
 const siteDir = mkdtempSync(join(tmpdir(), "portal-site-"));
 process.on("exit", () => rmSync(siteDir, { recursive: true, force: true }));
 
-for (const entry of readdirSync("public", { withFileTypes: true })) {
+// Serve the actual bundled site; emitted chunks are checked below.
+execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], { stdio: "pipe" });
+for (const entry of readdirSync("_site", { withFileTypes: true })) {
   if (entry.name === "data") continue;
-  cpSync(join("public", entry.name), join(siteDir, entry.name), { recursive: true });
+  cpSync(join("_site", entry.name), join(siteDir, entry.name), { recursive: true });
 }
 
 const built = buildOutputs({
@@ -311,12 +316,12 @@ ok("图片索引结构完整，地址是站点内相对路径", () => {
 });
 
 ok("Token 入口只指向 GitHub 官方页面，且没有偷偷调用 OAuth 端点", () => {
-  const html = readFileSync(join(siteDir, "index.html"), "utf8");
+  const html = indexHtml;
   for (const id of ["pat-create-fine", "pat-create-classic", "pat-input", "pat-verify"]) {
     assert.match(html, new RegExp(`id="${id}"`), `设置页缺少 #${id}`);
   }
   // 大段"推荐细粒度…"的说明已经删掉：细节放进可展开的分步指南，卡片上不再堆文字
-  const app = readFileSync(join(siteDir, "app.js"), "utf8");
+  const app = appJs;
   assert.equal(/id="pat-howto"/.test(html), false, "不该再有大段说明段落");
   // 删掉那段说明后，指南里必须自己写清要勾哪个仓库
   assert.match(html, /id="pat-guide-repo"/, "分步指南要指出具体仓库名");
@@ -348,11 +353,11 @@ ok("Token 入口只指向 GitHub 官方页面，且没有偷偷调用 OAuth 端�
 });
 
 ok("页面用 imageSrc()，不自己拼图片地址", () => {
-  const app = readFileSync(join(siteDir, "app.js"), "utf8");
+  const app = appJs;
   assert.match(app, /imageSrc\(/);
   assert.equal(/imageUrl\s*\(/.test(app), false, "旧的 imageUrl() 已经删掉");
   assert.equal(/prepared_image|restored_image|imageObjectUrl/.test(app), false);
-  const html = readFileSync(join(siteDir, "index.html"), "utf8");
+  const html = indexHtml;
   assert.match(html, /id="image-status"/);
   assert.match(html, /id="image-original"/);
   assert.match(html, /id="lightbox-original"/);
@@ -402,7 +407,7 @@ ok("来源（Assets/Client）与翻译状态筛选语义正确", () => {
 });
 
 ok("筛选器出现在页面上，且状态/来源下拉带真实数量", () => {
-  const html = readFileSync(join(siteDir, "index.html"), "utf8");
+  const html = indexHtml;
   assert.match(html, /id="filter-channel"/);
   assert.match(html, /value="assets"/);
   assert.match(html, /value="client"/);
@@ -410,7 +415,7 @@ ok("筛选器出现在页面上，且状态/来源下拉带真实数量", () => 
   for (const value of ["untranslated", "pending", "complete"]) {
     assert.match(html, new RegExp(`id="filter-status"[\\s\\S]{0,400}value="${value}"`), `状态下拉缺少 ${value}`);
   }
-  const app = readFileSync(join(siteDir, "app.js"), "utf8");
+  const app = appJs;
   assert.match(app, /labelStatusOptions\(/);
   assert.match(app, /filterBundles\((?:presentation|state\.catalogue\.bundles), state\.catalogue\.filters\)/);
   assert.match(app, /filters\.channel/);
@@ -450,9 +455,9 @@ ok("「无需翻译」在数据与界面里都成立", () => {
   if (afspt) assert.equal(progressPercent(afspt), 100, "全英文歌词的歌应当算 100%");
 
   // 界面：阅读页有「无需翻译」选项，编辑时不会把派生状态写回上游
-  const html = readFileSync(join(siteDir, "index.html"), "utf8");
+  const html = indexHtml;
   assert.match(html, /id="read-status"[\s\S]{0,400}value="not_needed"/, "阅读页状态筛选缺少「无需翻译」");
-  const app = readFileSync(join(siteDir, "app.js"), "utf8");
+  const app = appJs;
   assert.match(app, /status === "not_needed"\) return "无需翻译"/);
   assert.match(app, /line\.status === "not_needed" \? "accepted"/, "编辑派生状态的行时要写成 accepted");
 });
@@ -515,16 +520,16 @@ try {
   await withServer(async (base) => {
     const targets = [
       ["/", "text/html"],
-      ["/app.js", "text/javascript"],
-      ["/app.css", "text/css"],
-      ["/lib/data.js", "text/javascript"],
-      ["/lib/taxonomy.js", "text/javascript"],
-      ["/lib/github-write.js", "text/javascript"],
-      ["/lib/ai-draft.js", "text/javascript"],
-      ["/lib/terms.js", "text/javascript"],
       ["/data/portal.json", "application/json"],
       ["/data/images.json", "application/json"],
     ];
+    const productionAssets = readdirSync(join(siteDir, "assets"));
+    assert.ok(productionAssets.some((file) => file.endsWith(".js")), "production must include JavaScript");
+    assert.ok(productionAssets.some((file) => file.endsWith(".css")), "production must include editorial CSS");
+    for (const file of productionAssets) {
+      if (file.endsWith(".js")) targets.push(["/assets/" + file, "text/javascript"]);
+      if (file.endsWith(".css")) targets.push(["/assets/" + file, "text/css"]);
+    }
     for (const category of portal.categories) targets.push([`/data/catalogue/${category.id}.json`, "application/json"]);
     for (const category of portal.categories) {
       const index = JSON.parse(readFileSync(join(siteDir, "data", `catalogue/${category.id}.json`), "utf8"));

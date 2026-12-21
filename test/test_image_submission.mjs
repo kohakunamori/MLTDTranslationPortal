@@ -5,9 +5,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { applyImageSubmissions, commitImageSubmission, emptyImageSubmissions, loadImageSubmissions,
-  MAX_SUBMISSION_BYTES, prepareSubmissionImage, validateImageSubmissions, validateSubmissionPng } from "../public/lib/image-submission.js";
-import { imageDisplayReady, imageStatus, filterImageTasks } from "../public/lib/images.js";
-import { loadDisplayImage } from "../public/lib/image-renderer.js";
+  MAX_SUBMISSION_BYTES, prepareSubmissionImage, validateImageSubmissions, validateSubmissionPng } from "../src/lib/image-submission.ts";
+import { imageDisplayReady, imageStatus, filterImageTasks } from "../src/lib/images.ts";
+import { loadDisplayImage } from "../src/lib/image-renderer.ts";
 import { buildImageIndex } from "../scripts/image_data.mjs";
 import { copyImageMedia } from "../scripts/copy_image_media.mjs";
 

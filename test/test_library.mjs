@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { buildOutputs } from "../scripts/build_data.mjs";
+import { buildOutputs } from "../test_helpers/node-generator.mjs";
 import { decorateLibraryBundles, emitLibrary, emitSearch } from "../scripts/library_data.mjs";
-import { alignLyrics, castType, chapterContext, filterSongPresentation, matchingVersions } from "../public/lib/library.js";
-import { cleanPersonalData, createPersonalStore, itemId } from "../public/lib/personal.js";
-import { bloomMayMatch, buildBloom, normalizeSearch, searchCorpus } from "../public/lib/search-core.js";
+import { alignLyrics, castType, chapterContext, filterSongPresentation, matchingVersions } from "../src/lib/library.ts";
+import { cleanPersonalData, createPersonalStore, itemId } from "../src/lib/personal.ts";
+import { bloomMayMatch, buildBloom, normalizeSearch, searchCorpus } from "../src/lib/search-core.ts";
 
 const mirai = { id: 14, code: "014mir", name_zh: "春日未来" };
 const shizuka = { id: 15, code: "015siz", name_zh: "最上静香" };

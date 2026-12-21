@@ -1,4 +1,4 @@
-// Tests for public/lib/github-write.js — the portal's only write path.
+// Tests for src/lib/github-write.ts — the browser's direct GitHub write path.
 //
 // House style (see test_worker.mjs): plain Node ESM, node:assert/strict, no test
 // framework, no network. Run with:  node test/test_github_write.mjs
@@ -22,7 +22,7 @@ import {
   setToken,
   sha256Hex,
   verifyToken,
-} from "../public/lib/github-write.js";
+} from "../src/lib/github-write.ts";
 
 const failures = [];
 let passed = 0;

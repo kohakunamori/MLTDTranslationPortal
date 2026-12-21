@@ -2,7 +2,7 @@
 // 从已验证的源资源布局导入最小展示配方，不携带工作路径、模型输出或候选审核状态。
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { validateComposition } from "../public/lib/image-composition.js";
+import { validateComposition } from "../src/lib/image-composition.ts";
 
 const [catalogFile, root, output] = process.argv.slice(2);
 if (!catalogFile || !root || !output) throw new Error("用法：node scripts/import_image_compositions.mjs <catalog.json> <internal-composites> <out.json>");

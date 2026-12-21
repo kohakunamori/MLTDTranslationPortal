@@ -1,4 +1,4 @@
-import { IDOLS } from "../public/lib/terms.js";
+import { IDOLS } from "../src/lib/terms.ts";
 
 // An iGP solo can precede the captured song catalogue. Only accept its title
 // when the idol-specific official bundle has one song-name row and the same

@@ -1,6 +1,6 @@
 // Tests for the self-hosted write path:
-//   * `public/lib/relay-write.js` — the browser's transport (relay first, direct GitHub as fallback)
-//   * `scripts/relay.mjs`         — the relay itself (guards + the git flow)
+//   * `src/lib/relay-write.ts` — the browser's transport (relay first, direct GitHub as fallback)
+//   * `internal/relay/`        — the Go relay (guards + the git flow)
 //
 // House style: plain Node ESM, node:assert/strict, no framework, no network. The relay's git
 // flow runs against a throwaway bare repository in the OS temp dir, so "fetch -> patch ->
@@ -13,9 +13,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { WriteError } from "../public/lib/github-write.js";
-import { commitEdit, resetRelayState } from "../public/lib/relay-write.js";
-import { commitEdit as relayCommitEdit, classifyGitError, normalizePath, patchText, scrub, start } from "../scripts/relay.mjs";
+import { WriteError } from "../src/lib/github-write.ts";
+import { commitEdit, resetRelayState } from "../src/lib/relay-write.ts";
+import { commitEdit as relayCommitEdit, classifyGitError, normalizePath, patchText, scrub, start } from "../test_helpers/relay-go.mjs";
 
 const failures = [];
 let passed = 0;

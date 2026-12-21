@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, readSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, posix } from "node:path";
 import { relativeFileMap } from "./fs-utils.mjs";
-import { IMAGE_CATEGORY_ORDER, IMAGE_CATEGORY_RULES, detectImageCategory } from "../public/lib/taxonomy.js";
-import { IMAGE_STATUSES, imageStatus, thumbnailParent } from "../public/lib/images.js";
-import { validateComposition } from "../public/lib/image-composition.js";
-import { IMAGE_REVIEW_PATH, applyImageReviews, emptyImageReviews } from "../public/lib/image-review.js";
-import { IMAGE_SUBMISSION_PATH, applyImageSubmissions, emptyImageSubmissions, validateImageSubmissions, validateSubmissionPng } from "../public/lib/image-submission.js";
+import { IMAGE_CATEGORY_ORDER, IMAGE_CATEGORY_RULES, detectImageCategory } from "../src/lib/taxonomy.ts";
+import { IMAGE_STATUSES, imageStatus, thumbnailParent } from "../src/lib/images.ts";
+import { validateComposition } from "../src/lib/image-composition.ts";
+import { IMAGE_REVIEW_PATH, applyImageReviews, emptyImageReviews } from "../src/lib/image-review.ts";
+import { IMAGE_SUBMISSION_PATH, applyImageSubmissions, emptyImageSubmissions, validateImageSubmissions, validateSubmissionPng } from "../src/lib/image-submission.ts";
 
-const COMPOSITIONS = JSON.parse(readFileSync(new URL("./image-compositions.json", import.meta.url), "utf8")).sources;
+const COMPOSITIONS = JSON.parse(readFileSync(new URL("../shared/image-compositions.json", import.meta.url), "utf8")).sources;
 for (const recipe of Object.values(COMPOSITIONS)) validateComposition(recipe);
 
 const FAMILY_CATEGORY = {

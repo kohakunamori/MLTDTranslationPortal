@@ -3,8 +3,8 @@
 //
 // 判断规则（三条，按顺序）：
 //   1. `--force`（手动触发时勾 force）→ 一律重建。
-//   2. push 事件 → 看这次推送改了哪些文件：动了 `public/**`、`scripts/**`、`package.json`、
-//      工作流本身才重建；只改 docs/tests 就跳过（验证 job 照常跑，只是不重新生成数据）。
+//   2. push 事件 → 看这次推送改了哪些文件：前端、共享事实、Go、静态资源、辅助脚本、
+//      依赖及构建配置、工作流本身才重建；只改 docs/tests 就跳过（验证 job 照常跑）。
 //   3. 定时/手动 → 拿"线上已发布的 portal.json"当缓存标记：里面的两个上游 commit
 //      加上本仓 commit 与现在要构建的三者完全一致 → 跳过；任一不同、或者线上压根取不到
 //      （首次部署、Pages 抖了）→ 老老实实重建。也就是说：永远不会因为"读不到标记"而漏更新。
@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 /// 这些路径动了才需要重新生成数据并部署；其余（docs/、test/、README……）只跑测试。
-export const SITE_PATH_RE = /^(public\/|scripts\/|package\.json$|\.github\/workflows\/portal\.yml$)/;
+export const SITE_PATH_RE = /^(public\/|src\/|shared\/|internal\/|cmd\/|scripts\/|package(?:-lock)?\.json$|go\.(?:mod|sum)$|index\.html$|vite\.config\.ts$|tsconfig\.json$|\.github\/workflows\/(?:portal|validate-portal)\.yml$)/;
 
 /// 判断一次 push 是否需要重建。`before` 为空（首次推送/强推）时保守重建。
 export function pushNeedsBuild(changedFiles) {
@@ -129,9 +129,12 @@ function report(decision, args) {
 }
 
 function selfTest() {
+  // 旧输入路径仍覆盖过渡提交的重建分类，当前 Go/TS 输入也单独验证。
   const cases = [
     [{ event: "push", changedFiles: ["public/app.js"] }, true],
     [{ event: "push", changedFiles: ["scripts/build_data.mjs"] }, true],
+    [{ event: "push", changedFiles: ["src/app.ts"] }, true],
+    [{ event: "push", changedFiles: ["internal/builddata/generator.go"] }, true],
     [{ event: "push", changedFiles: [".github/workflows/portal.yml"] }, true],
     [{ event: "push", changedFiles: ["docs/GITHUB-TOKEN.md"] }, false],
     [{ event: "push", changedFiles: ["test/test_generator.mjs", "README.md"] }, false],

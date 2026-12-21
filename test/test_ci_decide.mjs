@@ -6,6 +6,7 @@
 // 对应实现：scripts/ci_decide.mjs
 
 import assert from "node:assert/strict";
+import { portalBinary } from "../test_helpers/native-cli.mjs";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 
 import { decideBuild, deployedMatches, pushNeedsBuild } from "../scripts/ci_decide.mjs";
-import { gitHeadOf } from "../scripts/build_data.mjs";
+import { gitHeadOf } from "../test_helpers/node-generator.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 let failed = 0;
@@ -46,7 +47,8 @@ ok("push 只改文档/测试 → 不重建（验证照跑）", () => {
 });
 
 ok("push 动了站点输入 → 重建，且原因写清是哪个文件", () => {
-  for (const file of ["public/app.js", "public/lib/data.js", "scripts/build_data.mjs", "package.json"]) {
+  // 保留旧路径对迁移提交的覆盖，同时验证当前 Go/TS 构建输入。
+  for (const file of ["public/app.js", "public/lib/data.js", "scripts/build_data.mjs", "package.json", "src/app.ts", "src/Shell.tsx", "internal/builddata/generator.go", "cmd/mltd-portal/main.go", "shared/facts.json", "vite.config.ts", ".github/workflows/validate-portal.yml"]) {
     const decision = pushNeedsBuild([file, "README.md"]);
     assert.equal(decision.build, true, `${file} 应当触发重建`);
     assert.ok(decision.reason.includes(file), "原因里应当点名是哪个文件");
@@ -122,9 +124,9 @@ ok("生成器把 head 与 portal.commit 写进 portal.json", () => {
   rmSync(fixture, { recursive: true, force: true });
   try {
     execFileSync(
-      process.execPath,
+      portalBinary,
       [
-        join(root, "scripts/build_data.mjs"),
+        "build-data",
         "--assets-root", join(root, "test_helpers/fixtures/assets-repo"),
         "--client-root", join(root, "test_helpers/fixtures/client-repo"),
         "--out", fixture,

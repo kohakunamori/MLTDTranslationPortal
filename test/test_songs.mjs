@@ -3,11 +3,11 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, ex
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { createSongResolver } from "../public/lib/song-metadata.js";
-import { bundleLabel, filterBundles, progressPercent } from "../public/lib/data.js";
-import { readableLabel } from "../public/lib/library.js";
-import { groupSongs, primaryVersion, singerOptions, singerSummary } from "../public/lib/songs.js";
-import { songFor, buildOutputs, main } from "../scripts/build_data.mjs";
+import { createSongResolver } from "../src/lib/song-metadata.ts";
+import { bundleLabel, filterBundles, progressPercent } from "../src/lib/data.ts";
+import { readableLabel } from "../src/lib/library.ts";
+import { groupSongs, primaryVersion, singerOptions, singerSummary } from "../src/lib/songs.ts";
+import { songFor, buildOutputs, main } from "../test_helpers/node-generator.mjs";
 
 const mirai = { id: 14, code: "014mir", name_ja: "春日未来", name_zh: "春日未来" };
 const shizuka = { id: 15, code: "015siz", name_ja: "最上静香", name_zh: "最上静香" };

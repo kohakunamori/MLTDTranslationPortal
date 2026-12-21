@@ -22,6 +22,37 @@
 
 相关项目：[汉化资源](https://github.com/kohakunamori/MLTDTranslationAssets) · [汉化版下载](https://github.com/kohakunamori/MLTDTranslationClient/releases)
 
+## 开发与构建
+
+前端使用严格 TypeScript、Preact 和 Vite；静态数据生成与可选写入中继由 Go 命令提供，生产环境不需要运行 Python 或 Node 服务。仓库结构和边界见 [架构说明](docs/ARCHITECTURE.md)，图片目录与发布流程见 [图片汉化目录说明](docs/IMAGES.md)。
+
+需要 Node.js 22、`go.mod` 指定的 Go 工具链，以及与契约匹配的依赖。安装并启动本地开发环境：
+
+```sh
+npm ci
+npm run data:demo
+npm run serve
+```
+
+`public/data/**` 是由上游翻译仓库生成的静态产物。生产构建必须先重新生成数据，再让 Vite 打包；单独运行 `npm run build` 不会重新生成数据：
+
+```sh
+npm run data
+npm run build
+```
+
+生产文件写入 `_site/`。已有生成产物可用 `npm run data:check` 检查漂移；有漂移时命令以非零状态退出。
+
+可选写入中继与数据生成共用 `cmd/mltd-portal`：
+
+```sh
+npm run relay
+```
+
+启动前需通过仓库映射环境变量登记允许写入的仓库及其本地可写检出；映射格式和其余运行参数见 [架构说明](docs/ARCHITECTURE.md)。浏览器提交的 GitHub Token 只用于当次请求，不写入中继配置或日志。
+
+合并前验证入口是 `npm test`，它依次运行 Go、TypeScript、数据、前端契约、写入和中继测试。
+
 ## 贡献
 
 后续开放贡献仍在规划。

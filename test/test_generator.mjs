@@ -17,13 +17,15 @@ import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { BuildError, buildOutputs, displayStatus, main, renderDocument, rowStatus, songFor, sourceNeedsTranslation } from "../scripts/build_data.mjs";
-import { CATEGORY_ORDER, IMAGE_CATEGORY_ORDER } from "../public/lib/taxonomy.js";
-import { SONG_MASTER, SONG_MASTER_EXTRA, SONG_VARIANT_OVERRIDES } from "../public/lib/terms.js";
+import { BuildError, buildOutputs, displayStatus, renderDocument, rowStatus, songFor, sourceNeedsTranslation } from "../test_helpers/node-generator.mjs";
+import { CATEGORY_ORDER, IMAGE_CATEGORY_ORDER } from "../src/lib/taxonomy.ts";
+import { SONG_MASTER, SONG_MASTER_EXTRA, SONG_VARIANT_OVERRIDES } from "../src/lib/terms.ts";
 
 /// 曲目扩展版本与主曲目的对照。
-const IMPORTED_DETAILS = JSON.parse(readFileSync("public/lib/song-variants.json", "utf8"));
+const IMPORTED_DETAILS = JSON.parse(readFileSync("shared/song-variants.json", "utf8"));
 const IMPORTED_VARIANTS = IMPORTED_DETAILS.variants;
+
+import { buildDataMain as main } from "../test_helpers/native-cli.mjs";
 
 const FIXTURE_ASSETS = "test_helpers/fixtures/assets-repo";
 const FIXTURE_CLIENT = "test_helpers/fixtures/client-repo";

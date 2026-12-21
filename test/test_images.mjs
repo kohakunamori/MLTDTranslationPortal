@@ -6,11 +6,11 @@ import { dirname, join } from "node:path";
 import { buildImageIndex, validImagePath } from "../scripts/image_data.mjs";
 import { copyImageMedia } from "../scripts/copy_image_media.mjs";
 import { hydrateImageOriginals } from "../scripts/hydrate_image_originals.mjs";
-import { buildOutputs } from "../scripts/build_data.mjs";
-import { IMAGE_STATUSES, filterImageTasks, imageDisplayReady, imageStatus, thumbnailParent } from "../public/lib/images.js";
-import { validateComposition } from "../public/lib/image-composition.js";
-import { imageSrc, originalReference } from "../public/lib/data.js";
-import { detectImageCategory } from "../public/lib/taxonomy.js";
+import { buildOutputs } from "../test_helpers/node-generator.mjs";
+import { IMAGE_STATUSES, filterImageTasks, imageDisplayReady, imageStatus, thumbnailParent } from "../src/lib/images.ts";
+import { validateComposition } from "../src/lib/image-composition.ts";
+import { imageSrc, originalReference } from "../src/lib/data.ts";
+import { detectImageCategory } from "../src/lib/taxonomy.ts";
 
 const root = mkdtempSync(join(tmpdir(), "portal-images-"));
 process.on("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -184,7 +184,7 @@ ok("完整原图目录补齐未汉化图片，共享文件保留各资源身份�
 });
 
 ok("全部拼接配方的边界、旋转尺寸和目标区域合法", () => {
-  const recipes = JSON.parse(readFileSync("scripts/image-compositions.json", "utf8")).sources;
+  const recipes = JSON.parse(readFileSync("shared/image-compositions.json", "utf8")).sources;
   assert.equal(Object.keys(recipes).length, 1108);
   for (const [sha, recipe] of Object.entries(recipes)) {
     assert.match(sha, /^[a-f0-9]{64}$/);

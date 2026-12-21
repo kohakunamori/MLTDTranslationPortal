@@ -1,13 +1,13 @@
-// AI 草拟助手（`public/lib/ai-draft.js`）的离线测试。
+// AI 草拟助手（`src/lib/ai-draft.ts`）的离线测试。
 //
 // 全部走 stub fetch + 内存 storage：不联网、不需要 API Key、不碰真实 localStorage。
-// 跑法：node test/test_ai_draft.mjs —— 断言失败即非零退出，最后一行是 ... PASS。
+// 跑法：npx tsx test/test_ai_draft.mjs —— 断言失败即非零退出，最后一行是 ... PASS。
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DIRNAME = path.dirname(fileURLToPath(import.meta.url));
-const MODULE_URL = pathToFileURL(path.join(DIRNAME, "..", "public", "lib", "ai-draft.js")).href;
+const MODULE_URL = pathToFileURL(path.join(DIRNAME, "..", "src", "lib", "ai-draft.ts")).href;
 
 // 顶层就 import：Node 里既没有 window 也没有 localStorage，能导入成功本身就说明
 // 模块顶层没有偷摸访问浏览器全局。

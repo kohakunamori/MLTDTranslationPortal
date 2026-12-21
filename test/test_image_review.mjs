@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyImageReviews, commitImageReview, emptyImageReviews, loadImageReviews, validateImageReviews } from "../public/lib/image-review.js";
-import { filterImageTasks } from "../public/lib/images.js";
+import { applyImageReviews, commitImageReview, emptyImageReviews, loadImageReviews, validateImageReviews } from "../src/lib/image-review.ts";
+import { filterImageTasks } from "../src/lib/images.ts";
 import { buildImageIndex } from "../scripts/image_data.mjs";
 
 const task = () => ({ task_id: "sample.unity3d:complete-123", original_sha256: "a".repeat(64), status: "original_only", has_localized: false });

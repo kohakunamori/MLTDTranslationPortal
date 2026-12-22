@@ -163,6 +163,15 @@ func newOutputStaging(root string) (string, error) {
 }
 
 func publishStagedOutput(root, staging string) error {
+	// MkdirTemp keeps in-progress output private. Completed static data must
+	// be traversable by the separate web-server account before publication.
+	if err := os.Chmod(staging, 0o755); err != nil {
+		return err
+	}
+	return publishStagedOutputRenaming(root, staging, os.Rename)
+}
+
+func publishStagedOutputRenaming(root, staging string, rename func(string, string) error) error {
 	absolute, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -180,16 +189,16 @@ func publishStagedOutput(root, staging string) error {
 	}
 	hadPrevious := false
 	if _, err := os.Lstat(absolute); err == nil {
-		if err := os.Rename(absolute, previous); err != nil {
+		if err := rename(absolute, previous); err != nil {
 			return err
 		}
 		hadPrevious = true
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.Rename(staging, absolute); err != nil {
+	if err := rename(staging, absolute); err != nil {
 		if hadPrevious {
-			if restoreErr := os.Rename(previous, absolute); restoreErr != nil {
+			if restoreErr := rename(previous, absolute); restoreErr != nil {
 				return fmt.Errorf("%w; restoration failed: %v", err, restoreErr)
 			}
 		}

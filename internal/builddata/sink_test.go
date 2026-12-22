@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -117,11 +118,60 @@ func TestPublishStagedOutputRestoresPreviousOnRenameFailure(t *testing.T) {
 	if err := os.WriteFile(marker, []byte("previous"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishStagedOutput(published, filepath.Join(parent, "missing-staging")); err == nil {
-		t.Fatal("missing staging was published")
+	staging, err := newOutputStaging(published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(staging)
+	failure := errors.New("owned publication rename failure")
+	rename := func(source, target string) error {
+		if source == staging {
+			return failure
+		}
+		return os.Rename(source, target)
+	}
+	if err := publishStagedOutputRenaming(published, staging, rename); !errors.Is(err, failure) {
+		t.Fatalf("rename failure was not reported: %v", err)
 	}
 	if raw, err := os.ReadFile(marker); err != nil || string(raw) != "previous" {
 		t.Fatal("rename failure did not restore the previous tree")
+	}
+}
+
+func TestStaticPublicationChangesOnlyCompletedRootPermissions(t *testing.T) {
+	parent := t.TempDir()
+	published := filepath.Join(parent, "published")
+	staging, err := newOutputStaging(published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(staging)
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(staging)
+		if err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("in-progress staging is not private: %v", err)
+		}
+	}
+	if err := newWritingSink(staging).Put("library/index.json", []byte("{}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishStagedOutput(published, staging); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(published)
+		if err != nil || info.Mode().Perm() != 0o755 {
+			t.Fatalf("completed root is not readable by the web-server account: %v", err)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(published, "library/index.json")); err != nil || string(raw) != "{}\n" {
+		t.Fatal("permissions changed output bytes")
+	}
+	if err := publishStagedOutput(published, filepath.Join(parent, "missing")); err == nil {
+		t.Fatal("missing staging was published")
+	}
+	if raw, err := os.ReadFile(filepath.Join(published, "library/index.json")); err != nil || string(raw) != "{}\n" {
+		t.Fatal("missing staging changed the existing tree")
 	}
 }
 

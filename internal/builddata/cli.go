@@ -1,14 +1,12 @@
 package builddata
 
 import (
-	"bytes"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -62,7 +60,23 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	output, err := Build(settings)
+	var sink DocumentSink
+	var staging string
+	var err error
+	if settings.Check {
+		sink, err = newCompareSink(settings.Out)
+	} else {
+		staging, err = newOutputStaging(settings.Out)
+		if err == nil {
+			defer os.RemoveAll(staging)
+			sink = newWritingSink(staging)
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %s\n", err)
+		return 1
+	}
+	output, err := BuildToSink(settings, sink)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %s\n", err)
 		return 1
@@ -78,71 +92,35 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "note: %s\n", note)
 	}
 	if settings.Check {
-		drift, err := CompareOutput(settings.Out, output.Files)
-		if err != nil {
-			fmt.Fprintf(stderr, "error: %s\n", err)
-			return 1
-		}
+		drift := sink.(*compareSink).finish()
 		for _, line := range drift {
 			fmt.Fprintf(stderr, "drift: %s\n", line)
 		}
-		fmt.Fprintf(stdout, "检查 %d 个文件，漂移 %d 处\n", len(output.Files), len(drift))
+		fmt.Fprintf(stdout, "检查 %d 个文件，漂移 %d 处\n", sink.Count(), len(drift))
 		if len(drift) > 0 {
 			return 2
 		}
 		return 0
 	}
-	if err := PublishOutput(settings.Out, output.Files); err != nil {
+	if err := publishStagedOutput(settings.Out, staging); err != nil {
 		fmt.Fprintf(stderr, "error: 产出替换失败 %s\n", err)
 		return 1
 	}
 	totals := Obj(output.Portal["totals"])
-	fmt.Fprintf(stdout, "写出 %d 个文件到 %s：%d 个 bundle / %d 行 / 已译 %d / 图片 %d\n", len(output.Files), settings.Out, Int(totals["bundles"]), Int(totals["total"]), Int(totals["translated"]), Int(Obj(output.Portal["image_statuses"])["all"]))
+	fmt.Fprintf(stdout, "写出 %d 个文件到 %s：%d 个 bundle / %d 行 / 已译 %d / 图片 %d\n", sink.Count(), settings.Out, Int(totals["bundles"]), Int(totals["total"]), Int(totals["translated"]), Int(Obj(output.Portal["image_statuses"])["all"]))
 	return 0
 }
 func CompareOutput(root string, files map[string][]byte) ([]string, error) {
-	onDisk := map[string]string{}
-	if _, err := os.Stat(root); err == nil {
-		err = filepath.WalkDir(root, func(p string, entry os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
-				relative, err := filepath.Rel(root, p)
-				if err != nil {
-					return err
-				}
-				onDisk[filepath.ToSlash(relative)] = p
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-	} else if !os.IsNotExist(err) {
+	sink, err := newCompareSink(root)
+	if err != nil {
 		return nil, err
 	}
-	drift := []string{}
 	for name, expected := range files {
-		p, ok := onDisk[name]
-		if !ok {
-			drift = append(drift, "缺失 "+name)
-			continue
-		}
-		actual, err := os.ReadFile(p)
-		if err != nil {
+		if err := sink.Put(name, expected); err != nil {
 			return nil, err
 		}
-		if !bytes.Equal(comparable(actual, name), comparable(expected, name)) {
-			drift = append(drift, "内容不同 "+name)
-		}
-		delete(onDisk, name)
 	}
-	for name := range onDisk {
-		drift = append(drift, "多余 "+name)
-	}
-	sort.Strings(drift)
-	return drift, nil
+	return sink.finish(), nil
 }
 
 var generatedAtField = regexp.MustCompile("\"generated_at\": \"[^\"]*\"")
@@ -154,36 +132,44 @@ func comparable(raw []byte, name string) []byte {
 	return raw
 }
 func PublishOutput(root string, files map[string][]byte) error {
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return err
-	}
-	parent := filepath.Dir(absolute)
-	base := filepath.Base(absolute)
-	if parent == absolute || base == "." {
-		return fmt.Errorf("refuse filesystem-root output")
-	}
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return err
-	}
-	staging, err := os.MkdirTemp(parent, base+".staging-")
+	staging, err := newOutputStaging(root)
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(staging)
+	sink := newWritingSink(staging)
 	for relative, raw := range files {
-		clean := filepath.Clean(filepath.FromSlash(relative))
-		if clean == "." || filepath.IsAbs(clean) || filepath.VolumeName(clean) != "" ||
-			strings.ContainsRune(clean, 0) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("unsafe output %s", relative)
-		}
-		p := filepath.Join(staging, clean)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		if err := sink.Put(relative, raw); err != nil {
 			return err
 		}
-		if err := os.WriteFile(p, raw, 0o644); err != nil {
-			return err
-		}
+	}
+	return publishStagedOutput(root, staging)
+}
+
+func newOutputStaging(root string) (string, error) {
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	parent := filepath.Dir(absolute)
+	base := filepath.Base(absolute)
+	if parent == absolute || base == "." {
+		return "", fmt.Errorf("refuse filesystem-root output")
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(parent, base+".staging-")
+}
+
+func publishStagedOutput(root, staging string) error {
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	parent, base := filepath.Dir(absolute), filepath.Base(absolute)
+	if parent == absolute || base == "." {
+		return fmt.Errorf("refuse filesystem-root output")
 	}
 	previous, err := os.MkdirTemp(parent, base+".previous-")
 	if err != nil {

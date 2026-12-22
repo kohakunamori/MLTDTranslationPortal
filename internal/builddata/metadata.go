@@ -468,6 +468,18 @@ func integerValue(value any) (int64, bool) {
 // RecoverIgpSongTitles accepts only one source title per matching iGP bundle and
 // only when that normalized title is present in the matching solo lyrics.
 func (m *Metadata) RecoverIgpSongTitles(rows map[string][]Object, known SongResolver) map[string]Object {
+	compact := make(map[string][]sourceRow, len(rows))
+	for name, group := range rows {
+		values := make([]sourceRow, len(group))
+		for index, row := range group {
+			values[index] = packSourceRow(row)
+		}
+		compact[name] = values
+	}
+	return m.recoverIgpSongTitles(compact, known)
+}
+
+func (m *Metadata) recoverIgpSongTitles(rows map[string][]sourceRow, known SongResolver) map[string]Object {
 	recovered := make(map[string]Object)
 	if m == nil {
 		return recovered
@@ -498,11 +510,11 @@ func (m *Metadata) RecoverIgpSongTitles(rows map[string][]Object, known SongReso
 		}
 		candidates := make(map[string]candidate)
 		for _, row := range rows[sourceBundle] {
-			itemKey := Str(row["item_key"])
+			itemKey := Str(row.get("item_key"))
 			if !igpTitleKeyRE.MatchString(itemKey) {
 				continue
 			}
-			title := trimJSWhitespace(Str(row["source"]))
+			title := trimJSWhitespace(Str(row.get("source")))
 			key := normalizeIgpTitle(title)
 			if key == "" {
 				continue
@@ -524,8 +536,8 @@ func (m *Metadata) RecoverIgpSongTitles(rows map[string][]Object, known SongReso
 		}
 		matchedLyrics := false
 		for _, row := range lyrics {
-			if Str(row["category"]) == "lyrics" &&
-				strings.Contains(normalizeIgpTitle(Str(row["source"])), normalizedTitle) {
+			if Str(row.get("category")) == "lyrics" &&
+				strings.Contains(normalizeIgpTitle(Str(row.get("source"))), normalizedTitle) {
 				matchedLyrics = true
 				break
 			}

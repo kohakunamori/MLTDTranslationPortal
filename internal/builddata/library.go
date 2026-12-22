@@ -59,13 +59,13 @@ func (m *Metadata) DecorateLibraryBundles(bundles []Bundle) {
 		name := libraryStem(record)
 		if match := eventTopicRE.FindStringSubmatch(name); match != nil && match[2] == "intro" {
 			var opening strings.Builder
-			for index, row := range bundle.Rows {
+			for index, row := range bundle.compactRows() {
 				if index > 0 {
 					opening.WriteByte('\n')
 				}
-				opening.WriteString(nonEmptyText(row["translation"]))
+				opening.WriteString(nonEmptyText(row.get("translation")))
 				opening.WriteByte(' ')
-				opening.WriteString(Str(row["source"]))
+				opening.WriteString(Str(row.get("source")))
 			}
 			text := opening.String()
 			theater := theaterAnnivRE.MatchString(text)
@@ -96,18 +96,18 @@ func (m *Metadata) DecorateLibraryBundles(bundles []Bundle) {
 		if participants[key] == nil {
 			participants[key] = make(map[string]struct{})
 		}
-		for _, row := range bundle.Rows {
-			code := Str(Obj(row["idol"])["code"])
+		for _, row := range bundle.compactRows() {
+			code := Str(Obj(row.get("idol"))["code"])
 			if _, exists := people[code]; exists && code != "" {
 				participants[key][code] = struct{}{}
 			}
-			itemKey := Str(row["item_key"])
+			itemKey := Str(row.get("item_key"))
 			if !textualItemKeyRE.MatchString(itemKey) {
 				continue
 			}
 			previous := texts[itemKey]
-			if previous == nil || Num(row["version"]) >= Num(previous["version"]) {
-				texts[itemKey] = row
+			if previous == nil || Num(row.get("version")) >= Num(previous["version"]) {
+				texts[itemKey] = row.object()
 			}
 		}
 	}
@@ -342,6 +342,10 @@ func (m *Metadata) EmitLibrary(files map[string][]byte, entries []Object) error 
 	if files == nil {
 		return fmt.Errorf("library output map is nil")
 	}
+	return m.emitLibrary(collectingSink(files), entries)
+}
+
+func (m *Metadata) emitLibrary(sink DocumentSink, entries []Object) error {
 	type topicState struct {
 		topic    Object
 		chapters []Object
@@ -407,7 +411,7 @@ func (m *Metadata) EmitLibrary(files map[string][]byte, entries []Object) error 
 			topic["related"] = []Object{}
 		}
 		file := Str(topic["file"])
-		if err := PutDocument(files, file, topic); err != nil {
+		if err := putDocument(sink, file, topic); err != nil {
 			return err
 		}
 		chaptersForCount := Rows(topic["chapters"])
@@ -523,7 +527,7 @@ func (m *Metadata) EmitLibrary(files map[string][]byte, entries []Object) error 
 			}
 		}
 		file := "library/idols/" + code + ".json"
-		if err := PutDocument(files, file, Object{
+		if err := putDocument(sink, file, Object{
 			"idol":     idol,
 			"songs":    relatedSongs,
 			"stories":  storyObjects,
@@ -551,7 +555,7 @@ func (m *Metadata) EmitLibrary(files map[string][]byte, entries []Object) error 
 	sort.SliceStable(topicIndex, func(i, j int) bool {
 		return numeric.CompareString(Str(topicIndex[i]["id"]), Str(topicIndex[j]["id"])) < 0
 	})
-	return PutDocument(files, "library/index.json", Object{
+	return putDocument(sink, "library/index.json", Object{
 		"schema_version": 1,
 		"idols":          idolIndex,
 		"topics":         topicIndex,
@@ -718,6 +722,10 @@ func (m *Metadata) EmitSearch(files map[string][]byte, bundles []Bundle, entries
 	if files == nil {
 		return fmt.Errorf("search output map is nil")
 	}
+	return m.emitSearch(collectingSink(files), bundles, entries, chunkSize)
+}
+
+func (m *Metadata) emitSearch(sink DocumentSink, bundles []Bundle, entries []Object, chunkSize int) error {
 	if chunkSize <= 0 {
 		chunkSize = defaultSearchChunkSize
 	}
@@ -753,7 +761,7 @@ func (m *Metadata) EmitSearch(files map[string][]byte, bundles []Bundle, entries
 			texts = append(texts, Str(row[3]), Str(row[4]))
 		}
 		bloom := base64.StdEncoding.EncodeToString(buildSearchBloom(texts))
-		if err := PutDocument(files, file, Object{"files": definitions, "rows": rows}); err != nil {
+		if err := putDocument(sink, file, Object{"files": definitions, "rows": rows}); err != nil {
 			return err
 		}
 		shards = append(shards, Object{
@@ -769,7 +777,7 @@ func (m *Metadata) EmitSearch(files map[string][]byte, bundles []Bundle, entries
 	}
 
 	for _, bundle := range ordered {
-		record, pageRows := bundle.Record, bundle.Rows
+		record, pageRows := bundle.Record, bundle.compactRows()
 		nextCategory := Str(record["reading_category"])
 		if nextCategory != category {
 			if err := flush(); err != nil {
@@ -808,15 +816,15 @@ func (m *Metadata) EmitSearch(files map[string][]byte, bundles []Bundle, entries
 					Str(entry["file"]), category, readableLibraryLabel(entry), page, people,
 				})
 			}
-			translation := nonEmptyText(row["translation"])
+			translation := nonEmptyText(row.get("translation"))
 			rows = append(rows, []any{
 				definitionIndex,
 				Int(record["first_index"]) + index,
-				Str(row["item_key"]),
-				Str(row["source"]),
+				Str(row.get("item_key")),
+				Str(row.get("source")),
 				translation,
-				Str(row["status"]),
-				Str(Obj(row["idol"])["code"]),
+				Str(row.get("status")),
+				Str(Obj(row.get("idol"))["code"]),
 			})
 		}
 	}
@@ -827,7 +835,7 @@ func (m *Metadata) EmitSearch(files map[string][]byte, bundles []Bundle, entries
 	for _, shard := range shards {
 		total += Int(shard["count"])
 	}
-	return PutDocument(files, "search/index.json", Object{
+	return putDocument(sink, "search/index.json", Object{
 		"schema_version": 1,
 		"total":          total,
 		"shards":         shards,

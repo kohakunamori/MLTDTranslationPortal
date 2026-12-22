@@ -32,9 +32,10 @@ func DefaultSettings() Settings {
 }
 
 type Bundle struct {
-	Record    Object
-	Rows      []Object
-	SlotBased bool
+	Record     Object
+	Rows       []Object
+	SlotBased  bool
+	sourceRows []sourceRow
 }
 
 type Output struct {

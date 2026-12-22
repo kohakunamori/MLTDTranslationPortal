@@ -32,32 +32,24 @@ const (
 
 type orderedRowGroups struct {
 	order []string
-	rows  map[string][]Object
+	rows  map[string][]sourceRow
 }
 
 func newOrderedRowGroups() *orderedRowGroups {
-	return &orderedRowGroups{rows: make(map[string][]Object)}
+	return &orderedRowGroups{rows: make(map[string][]sourceRow)}
 }
 
 func (g *orderedRowGroups) add(bundle string, row Object) {
 	if _, ok := g.rows[bundle]; !ok {
 		g.order = append(g.order, bundle)
 	}
-	g.rows[bundle] = append(g.rows[bundle], row)
+	g.rows[bundle] = append(g.rows[bundle], packSourceRow(row))
 }
 
 func (g *orderedRowGroups) addRows(bundle string, rows ...Object) {
 	for _, row := range rows {
 		g.add(bundle, row)
 	}
-}
-
-func (g *orderedRowGroups) cloneMap() map[string][]Object {
-	out := make(map[string][]Object, len(g.rows))
-	for bundle, rows := range g.rows {
-		out[bundle] = append([]Object(nil), rows...)
-	}
-	return out
 }
 
 type dedupeStats struct {
@@ -110,9 +102,23 @@ type groupOptions struct {
 	categoryOrder []string
 }
 
-// Build reads the configured source checkouts and produces the complete,
-// deterministic static-data tree in memory.
+// Build collects the deterministic tree for existing in-process callers.
 func Build(input Settings) (*Output, error) {
+	files := collectingSink{}
+	output, err := BuildToSink(input, files)
+	if err != nil {
+		return nil, err
+	}
+	output.Files = files
+	return output, nil
+}
+
+// BuildToSink uses the same transformation while releasing rendered bytes
+// after each sink call. Production publication and comparison use this path.
+func BuildToSink(input Settings, sink DocumentSink) (*Output, error) {
+	if sink == nil {
+		return nil, fmt.Errorf("output sink is nil")
+	}
 	settings := applySettingsDefaults(input)
 	if err := ValidateSettings(settings); err != nil {
 		return nil, err
@@ -214,7 +220,7 @@ func Build(input Settings) (*Output, error) {
 		if err != nil {
 			return nil, err
 		}
-		recoveredSongTitles = meta.RecoverIgpSongTitles(groups.cloneMap(), knownSong)
+		recoveredSongTitles = meta.recoverIgpSongTitles(groups.rows, knownSong)
 		bundles = append(bundles, groupIntoFiles(groups, groupOptions{
 			channel:       "assets",
 			repo:          settings.AssetsRepo,
@@ -444,8 +450,7 @@ func Build(input Settings) (*Output, error) {
 		"image_statuses":   Clone(Obj(imageIndex["statuses"])),
 	}
 
-	files := make(map[string][]byte)
-	if err := PutDocument(files, "portal.json", portal); err != nil {
+	if err := putDocument(sink, "portal.json", portal); err != nil {
 		return nil, err
 	}
 
@@ -465,15 +470,15 @@ func Build(input Settings) (*Output, error) {
 			"total_bundles": len(categoryRows),
 			"bundles":       categoryRows,
 		}
-		if err := PutDocument(files, "catalogue/"+category+".json", document); err != nil {
+		if err := putDocument(sink, "catalogue/"+category+".json", document); err != nil {
 			return nil, err
 		}
 	}
 
-	if err := meta.EmitLibrary(files, catalogueEntries); err != nil {
+	if err := meta.emitLibrary(sink, catalogueEntries); err != nil {
 		return nil, err
 	}
-	if err := meta.EmitSearch(files, bundles, catalogueEntries, searchChunkSize); err != nil {
+	if err := meta.emitSearch(sink, bundles, catalogueEntries, searchChunkSize); err != nil {
 		return nil, err
 	}
 
@@ -486,16 +491,15 @@ func Build(input Settings) (*Output, error) {
 		}
 		emitted[file] = struct{}{}
 		document := bundleDocument(bundle)
-		if err := PutDocument(files, file, document); err != nil {
+		if err := putDocument(sink, file, document); err != nil {
 			return nil, err
 		}
 	}
-	if err := PutDocument(files, "images.json", imageIndex); err != nil {
+	if err := putDocument(sink, "images.json", imageIndex); err != nil {
 		return nil, err
 	}
 
 	return &Output{
-		Files:    files,
 		Portal:   portal,
 		Warnings: warnings,
 		Notes:    notes,
@@ -771,6 +775,11 @@ func readRepoRows(
 			var idol any
 			if detected := meta.DetectIdol(bundle, identityValue, ja); detected != nil {
 				idol = detected
+				// Rows only read this per-build immutable catalog object. Preserve
+				// DetectIdol's detached return contract for all other callers.
+				if canonical := meta.IdolMap[Str(detected["code"])]; canonical != nil {
+					idol = canonical
+				}
 			}
 			entry := Object{
 				"slot_index":     slotIndex,
@@ -787,7 +796,7 @@ func readRepoRows(
 				"line":           lineNumber,
 			}
 			if existing := groups.rows[bundle]; len(existing) > 0 &&
-				Str(existing[0]["identity_field"]) != identityField {
+				Str(existing[0].get("identity_field")) != identityField {
 				mixedIdentity.add()
 			}
 			groups.add(bundle, entry)
@@ -936,10 +945,10 @@ func dedupeRows(groups *orderedRowGroups, repoLabel string, notes *[]string) ded
 	droppedBundleOrder := make([]string, 0)
 	for _, bundle := range groups.order {
 		rows := groups.rows[bundle]
-		byIdentity := make(map[string]Object)
+		byIdentity := make(map[string]sourceRow)
 		identityOrder := make([]string, 0, len(rows))
 		for _, row := range rows {
-			key := Str(row["identity_field"]) + "\x00" + Str(row["item_key"])
+			key := Str(row.get("identity_field")) + "\x00" + Str(row.get("item_key"))
 			existing, exists := byIdentity[key]
 			if !exists {
 				byIdentity[key] = row
@@ -947,26 +956,26 @@ func dedupeRows(groups *orderedRowGroups, repoLabel string, notes *[]string) ded
 				continue
 			}
 			if betterRow(row, existing, bundle) {
-				if row["source"] != existing["source"] ||
-					row["translation"] != existing["translation"] ||
-					row["status"] != existing["status"] {
+				if row.get("source") != existing.get("source") ||
+					row.get("translation") != existing.get("translation") ||
+					row.get("status") != existing.get("status") {
 					stats.upgraded++
 				}
 				byIdentity[key] = row
-			} else if row["source"] != existing["source"] ||
-				row["translation"] != existing["translation"] ||
-				row["status"] != existing["status"] {
+			} else if row.get("source") != existing.get("source") ||
+				row.get("translation") != existing.get("translation") ||
+				row.get("status") != existing.get("status") {
 				stats.upgraded++
 			}
 			stats.dropped++
 			kept := byIdentity[key]
-			stats.droppedByCategory[Str(kept["category"])]++
+			stats.droppedByCategory[Str(kept.get("category"))]++
 			if _, exists := droppedByBundle[bundle]; !exists {
 				droppedBundleOrder = append(droppedBundleOrder, bundle)
 			}
 			droppedByBundle[bundle]++
 		}
-		deduped := make([]Object, 0, len(identityOrder))
+		deduped := make([]sourceRow, 0, len(identityOrder))
 		for _, key := range identityOrder {
 			deduped = append(deduped, byIdentity[key])
 		}
@@ -994,7 +1003,7 @@ func dedupeRows(groups *orderedRowGroups, repoLabel string, notes *[]string) ded
 	return stats
 }
 
-func betterRow(candidate, existing Object, bundle string) bool {
+func betterRow(candidate, existing sourceRow, bundle string) bool {
 	candidateVersion := rowVersion(candidate)
 	existingVersion := rowVersion(existing)
 	if candidateVersion != existingVersion {
@@ -1005,22 +1014,22 @@ func betterRow(candidate, existing Object, bundle string) bool {
 	if candidateCanonical != existingCanonical {
 		return candidateCanonical > existingCanonical
 	}
-	return Str(candidate["repo_path"]) < Str(existing["repo_path"])
+	return Str(candidate.get("repo_path")) < Str(existing.get("repo_path"))
 }
 
-func rowVersion(row Object) int64 {
-	if row["version"] == nil {
+func rowVersion(row sourceRow) int64 {
+	if row.get("version") == nil {
 		return -1
 	}
-	value := int64(Num(row["version"]))
+	value := int64(Num(row.get("version")))
 	if value < -1 {
 		return -1
 	}
 	return value
 }
 
-func canonicalRepoRank(row Object, bundle string) int {
-	base := stripSuffixFold(path.Base(filepath.ToSlash(Str(row["repo_path"]))), ".jsonl")
+func canonicalRepoRank(row sourceRow, bundle string) int {
+	base := stripSuffixFold(path.Base(filepath.ToSlash(Str(row.get("repo_path")))), ".jsonl")
 	canonicalBase := stripSuffixFold(bundle, ".json")
 	if base == canonicalBase {
 		return 1
@@ -1034,10 +1043,10 @@ func groupIntoFiles(groups *orderedRowGroups, options groupOptions) []Bundle {
 	out := make([]Bundle, 0)
 	for _, bundle := range bundleNames {
 		rows := groups.rows[bundle]
-		byCategory := make(map[string][]Object)
+		byCategory := make(map[string][]sourceRow)
 		categoryEncounter := make([]string, 0)
 		for _, row := range rows {
-			category := Str(row["category"])
+			category := Str(row.get("category"))
 			if _, exists := byCategory[category]; !exists {
 				categoryEncounter = append(categoryEncounter, category)
 			}
@@ -1075,15 +1084,15 @@ func categoryIndex(order []string, value string) int {
 	return -1
 }
 
-func orderRows(rows []Object) bool {
+func orderRows(rows []sourceRow) bool {
 	explicit := len(rows) > 0
 	seen := make(map[string]struct{}, len(rows))
 	for _, row := range rows {
-		if row["slot_index"] == nil {
+		if row.get("slot_index") == nil {
 			explicit = false
 			break
 		}
-		key := Str(row["slot_index"])
+		key := Str(row.get("slot_index"))
 		if _, duplicate := seen[key]; duplicate {
 			explicit = false
 			break
@@ -1092,34 +1101,34 @@ func orderRows(rows []Object) bool {
 	}
 	if explicit {
 		sort.SliceStable(rows, func(i, j int) bool {
-			left := Num(rows[i]["slot_index"])
-			right := Num(rows[j]["slot_index"])
+			left := Num(rows[i].get("slot_index"))
+			right := Num(rows[j].get("slot_index"))
 			if left != right {
 				return left < right
 			}
-			return Str(rows[i]["item_key"]) < Str(rows[j]["item_key"])
+			return Str(rows[i].get("item_key")) < Str(rows[j].get("item_key"))
 		})
 		return true
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
-		leftPath := Str(rows[i]["repo_path"])
-		rightPath := Str(rows[j]["repo_path"])
+		leftPath := Str(rows[i].get("repo_path"))
+		rightPath := Str(rows[j].get("repo_path"))
 		if leftPath != rightPath {
 			return leftPath < rightPath
 		}
-		return Int(rows[i]["line"]) < Int(rows[j]["line"])
+		return Int(rows[i].get("line")) < Int(rows[j].get("line"))
 	})
 	return false
 }
 
-func splitRows(rows []Object, maxRows int) [][]Object {
+func splitRows(rows []sourceRow, maxRows int) [][]sourceRow {
 	if maxRows < 1 {
 		maxRows = defaultMaxRowsPerPage
 	}
 	if len(rows) <= maxRows {
-		return [][]Object{rows}
+		return [][]sourceRow{rows}
 	}
-	pages := make([][]Object, 0, (len(rows)+maxRows-1)/maxRows)
+	pages := make([][]sourceRow, 0, (len(rows)+maxRows-1)/maxRows)
 	for start := 0; start < len(rows); start += maxRows {
 		end := start + maxRows
 		if end > len(rows) {
@@ -1132,7 +1141,7 @@ func splitRows(rows []Object, maxRows int) [][]Object {
 
 func buildBundleFile(
 	bundle, category string,
-	rows []Object,
+	rows []sourceRow,
 	options groupOptions,
 	page any,
 	offset, pageCount int,
@@ -1192,8 +1201,8 @@ func buildBundleFile(
 		}
 	}
 	identityField := "item_key"
-	if len(rows) > 0 && Str(rows[0]["identity_field"]) != "" {
-		identityField = Str(rows[0]["identity_field"])
+	if len(rows) > 0 && Str(rows[0].get("identity_field")) != "" {
+		identityField = Str(rows[0].get("identity_field"))
 	}
 	editKind := "jsonl"
 	if options.channel == "client" {
@@ -1206,13 +1215,13 @@ func buildBundleFile(
 		"path":           repoPath,
 		"identity_field": identityField,
 	}
-	return Bundle{Record: record, Rows: rows, SlotBased: slotBased}
+	return Bundle{Record: record, sourceRows: rows, SlotBased: slotBased}
 }
 
-func canonicalPathForRows(rows []Object, bundle string) string {
+func canonicalPathForRows(rows []sourceRow, bundle string) string {
 	canonicalBase := stripSuffixFold(bundle, ".json")
 	for _, row := range rows {
-		repoPath := Str(row["repo_path"])
+		repoPath := Str(row.get("repo_path"))
 		base := stripSuffixFold(path.Base(repoPath), ".jsonl")
 		if base == canonicalBase {
 			return repoPath
@@ -1221,7 +1230,7 @@ func canonicalPathForRows(rows []Object, bundle string) string {
 	tally := make(map[string]int)
 	order := make([]string, 0)
 	for _, row := range rows {
-		repoPath := Str(row["repo_path"])
+		repoPath := Str(row.get("repo_path"))
 		if _, exists := tally[repoPath]; !exists {
 			order = append(order, repoPath)
 		}
@@ -1239,12 +1248,12 @@ func canonicalPathForRows(rows []Object, bundle string) string {
 	return order[0]
 }
 
-func statusCounts(rows []Object) map[string]int {
+func statusCounts(rows []sourceRow) map[string]int {
 	counts := map[string]int{
 		"accepted": 0, "pending": 0, "untranslated": 0, "not_needed": 0,
 	}
 	for _, row := range rows {
-		status := strings.ToLower(Str(row["status"]))
+		status := strings.ToLower(Str(row.get("status")))
 		switch status {
 		case "accepted":
 			counts["accepted"]++
@@ -1259,14 +1268,14 @@ func statusCounts(rows []Object) map[string]int {
 	return counts
 }
 
-func dominantIdol(rows []Object) Object {
+func dominantIdol(rows []sourceRow) Object {
 	type idolCount struct {
 		code  string
 		count int
 	}
 	tally := make(map[string]int)
 	for _, row := range rows {
-		idol := objectOrNil(row["idol"])
+		idol := objectOrNil(row.get("idol"))
 		if idol == nil || Str(idol["code"]) == "" {
 			continue
 		}
@@ -1282,7 +1291,7 @@ func dominantIdol(rows []Object) Object {
 		return nil
 	}
 	for _, row := range rows {
-		idol := objectOrNil(row["idol"])
+		idol := objectOrNil(row.get("idol"))
 		if idol != nil && Str(idol["code"]) == best.code {
 			return idol
 		}
@@ -1566,34 +1575,35 @@ func buildCatalogueEntries(bundles []Bundle) []Object {
 
 func bundleDocument(bundle Bundle) Object {
 	record := bundle.Record
-	lines := make([]Object, 0, len(bundle.Rows))
+	rows := bundle.compactRows()
+	lines := make([]Object, 0, len(rows))
 	firstIndex := Int(record["first_index"])
 	edit := Obj(record["edit"])
 	canonicalPath := Str(edit["path"])
-	for index, row := range bundle.Rows {
+	for index, row := range rows {
 		var idolCode any
-		if idol := objectOrNil(row["idol"]); idol != nil {
+		if idol := objectOrNil(row.get("idol")); idol != nil {
 			idolCode = Str(idol["code"])
 		}
 		line := Object{
 			"index":         firstIndex + index,
-			"slot_index":    row["slot_index"],
-			"item_key":      row["item_key"],
-			"source":        row["source"],
-			"translation":   row["translation"],
-			"status":        row["status"],
+			"slot_index":    row.get("slot_index"),
+			"item_key":      row.get("item_key"),
+			"source":        row.get("source"),
+			"translation":   row.get("translation"),
+			"status":        row.get("status"),
 			"idol_code":     idolCode,
-			"source_sha256": row["source_sha256"],
-			"line":          row["line"],
+			"source_sha256": row.get("source_sha256"),
+			"line":          row.get("line"),
 		}
-		if Str(row["category"]) != Str(record["category"]) {
-			line["category"] = row["category"]
+		if Str(row.get("category")) != Str(record["category"]) {
+			line["category"] = row.get("category")
 		}
-		if Str(row["repo_path"]) != canonicalPath {
-			line["edit_path"] = row["repo_path"]
+		if Str(row.get("repo_path")) != canonicalPath {
+			line["edit_path"] = row.get("repo_path")
 		}
-		if value, exists := row["manifest_index"]; exists {
-			line["manifest_index"] = value
+		if row.hasManifestIndex() {
+			line["manifest_index"] = row.get("manifest_index")
 		}
 		lines = append(lines, line)
 	}
@@ -1622,7 +1632,7 @@ func bundleDocument(bundle Bundle) Object {
 		"page_count":       record["page_count"],
 		"first_index":      record["first_index"],
 		"last_index":       record["last_index"],
-		"total_lines":      len(bundle.Rows),
+		"total_lines":      len(rows),
 		"translated":       record["translated"],
 		"pending":          record["pending"],
 		"untranslated":     record["untranslated"],

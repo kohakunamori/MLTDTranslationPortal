@@ -2,7 +2,7 @@
  "schema_version": 1,
  "note": "曲目名称与版本对照。",
  "source": {
-  "asset_version": "1079950"
+  "asset_version": "1080360"
  },
  "songs": {
   "aftspt": {
@@ -4936,6 +4936,10 @@
   "newdjo": [
    39,
    41
+  ],
+  "newhmk": [
+   2,
+   50
   ],
   "newhya": [
    15,

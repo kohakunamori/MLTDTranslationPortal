@@ -211,10 +211,13 @@ export interface UiDomElementMap {
   "filter-status": HTMLSelectElement;
   "header-nav": HTMLElement;
   "header-subtitle": HTMLElement;
+  "hero-header": HTMLElement;
+  "hero-header-bg": HTMLElement;
   "hero-meta": HTMLElement;
   "hero-progress": HTMLElement;
   "hero-progress-value": HTMLElement;
   "hero-random-song": HTMLButtonElement;
+  "hero-ribbon-text": HTMLElement;
   "hero-untranslated": HTMLButtonElement;
   "idol-content": HTMLElement;
   "idol-description": HTMLElement;

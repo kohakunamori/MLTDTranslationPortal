@@ -1,6 +1,8 @@
 import { render } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { Shell } from './Shell.tsx';
+import './styles/layers.css';
+import './official/share.css';
 import './app.css';
 
 function Portal() {

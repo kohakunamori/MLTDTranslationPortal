@@ -71,6 +71,13 @@ interface CurrentReading {
 
 type BookmarkView = Bookmark;
 
+function idolGroupClass(type: string | null | undefined): string {
+  if (type === "Princess") return "g1";
+  if (type === "Fairy") return "g2";
+  if (type === "Angel") return "g3";
+  return "";
+}
+
 function categoryName(value: string): string {
   if (Object.hasOwn(CATEGORY_RULES, value)) {
     const id = value as keyof typeof CATEGORY_RULES;
@@ -312,11 +319,18 @@ export function createLibraryUi(
     );
     $("idols-count").textContent = `${entries.length} 位偶像`;
     const host = clear($("idols-list"));
-    for (const idol of entries) host.append(el("button", { type: "button", class: "idol-card", onclick: () => navigate("idol", { id: idol.code }) }, [
-      el("span", { class: "idol-avatar", style: `background:${idol.color};color:${contrastInk(idol.color)}`, text: (idol.name_zh || idol.name_ja).slice(0, 1) }),
-      el("strong", { text: idol.name_zh || idol.name_ja }),
-      el("span", { class: "hint tabular", text: `${idol.counts.songs} 首歌曲 · ${idol.counts.stories} 篇剧情 · ${idol.counts.birthday} 篇生日内容` }),
-    ]));
+    for (const idol of entries) {
+      const groupClass = idolGroupClass(idol.type);
+      host.append(el("button", { type: "button", class: "idol-card", onclick: () => navigate("idol", { id: idol.code }) }, [
+        el("div", { class: "idol-card-head" }, [
+          el("span", { class: "idol-avatar", style: `background:${idol.color};color:${contrastInk(idol.color)}`, text: (idol.name_zh || idol.name_ja).slice(0, 1) }),
+          groupClass ? el("span", { class: `idol-group ${groupClass} idol-emblem-wrap`, "aria-hidden": "true" },
+            el("span", { class: "idol-group__logo" })) : null,
+        ]),
+        el("strong", { text: idol.name_zh || idol.name_ja }),
+        el("span", { class: "hint tabular", text: `${idol.counts.songs} 首歌曲 · ${idol.counts.stories} 篇剧情 · ${idol.counts.birthday} 篇生日内容` }),
+      ]));
+    }
     if (!entries.length) host.append(el("p", { class: "empty", text: "没有匹配的偶像。" }));
   }
   async function renderIdol(params: RouteParams): Promise<void> {
@@ -328,7 +342,16 @@ export function createLibraryUi(
     const doc = idolFile(await loadLibraryFile(idol.file));
     if (request !== renderId || state.view !== "idol") return;
     $("idol-name").textContent = idol.name_zh || idol.name_ja;
-    $("idol-description").textContent = `${idol.name_ja} · ${idol.counts.songs} 首参与演唱的歌曲`;
+    const descHost = clear($("idol-description"));
+    const groupClass = idolGroupClass(idol.type);
+    if (groupClass) {
+      descHost.append(
+        el("span", { class: `idol-group ${groupClass} idol-emblem-wrap idol-emblem-wrap--sm`, "aria-hidden": "true" },
+          el("span", { class: "idol-group__logo" })),
+        " ",
+      );
+    }
+    descHost.append(document.createTextNode(`${idol.name_ja} · ${idol.counts.songs} 首参与演唱的歌曲`));
     const tabs = clear($("idol-tabs"));
     const sections: Record<
       string,
@@ -376,10 +399,10 @@ export function createLibraryUi(
     if (doc.continuous) {
       const first = doc.chapters[0];
       if (first) {
-        host.append(button("从第一章开始", () =>
+        host.append(el("div", { class: "topic-start-wrap" }, button("从第一章开始", () =>
           navigate("read", { file: first.file }), {
-          class: "btn btn-primary",
-        }));
+          class: "common-button button-gold",
+        })));
       }
     }
     pagedList(host, doc.chapters, (entry) => {

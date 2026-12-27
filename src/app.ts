@@ -579,6 +579,10 @@ function applyThemePreference(
 ): void {
   const normalized: ThemePreference = isThemePreference(pref) ? pref : "system";
   const resolved = resolveTheme(normalized);
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) {
+    meta.setAttribute("content", normalized === "light" || normalized === "dark" ? normalized : "light dark");
+  }
   document.documentElement.dataset.theme = resolved;
   document.documentElement.dataset.themePref = normalized;
   document.documentElement.style.colorScheme = resolved;
@@ -667,6 +671,45 @@ function isViewName(value: string): value is ViewName {
   return VIEW_NAMES.some((view) => view === value);
 }
 
+const VIEW_RIBBON_TITLES: Readonly<Record<ViewName, string>> = {
+  overview: "PORTAL",
+  catalogue: "ARCHIVE",
+  read: "READER",
+  idols: "IDOL",
+  idol: "IDOL",
+  topics: "STORY",
+  topic: "STORY",
+  search: "SEARCH",
+  personal: "MY LIST",
+  compare: "LYRICS",
+  images: "GALLERY",
+  settings: "SETTINGS",
+};
+
+const STORY_HEADER_VIEWS = new Set<ViewName>([
+  "read",
+  "idols",
+  "idol",
+  "topics",
+  "topic",
+  "compare",
+  "personal",
+]);
+
+function activeNavId(view: ViewName): string {
+  if (view === "idol") return "idols";
+  if (view === "topic") return "topics";
+  if (view === "read" || view === "compare") return "catalogue";
+  return view;
+}
+
+function idolGroupClass(type: string | null | undefined): string {
+  if (type === "Princess") return "g1";
+  if (type === "Fairy") return "g2";
+  if (type === "Angel") return "g3";
+  return "";
+}
+
 async function applyRoute(): Promise<void> {
   setMobileNavOpen(false);
   const { view, params } = parseRoute();
@@ -677,14 +720,34 @@ async function applyRoute(): Promise<void> {
     section.hidden = true;
   }
   $(`view-${state.view}`).hidden = false;
+
+  const isStoryHeader = STORY_HEADER_VIEWS.has(state.view);
+  $("hero-ribbon-text").textContent = VIEW_RIBBON_TITLES[state.view];
+  const heroHeader = $("hero-header");
+  heroHeader.classList.toggle("story-header", isStoryHeader);
+  heroHeader.classList.toggle("system-header", !isStoryHeader);
+  const heroHeaderBg = $("hero-header-bg");
+  heroHeaderBg.classList.toggle("story-header__bg", isStoryHeader);
+  heroHeaderBg.classList.toggle("system-header__bg", !isStoryHeader);
+
+  const navId = activeNavId(state.view);
   for (const button of document.querySelectorAll<HTMLElement>(".nav-btn")) {
-    button.classList.toggle("active", button.dataset.nav === state.view);
+    const isActive = button.dataset.nav === navId;
+    button.classList.toggle("active", isActive);
+    if (isActive) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  for (const link of document.querySelectorAll<HTMLElement>(".footer-navi__item--link")) {
+    const isActive = link.dataset.nav === navId;
+    link.classList.toggle("now", isActive);
+    if (isActive) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   }
   const active = document.activeElement;
   if (
     active instanceof HTMLElement &&
     active.classList.contains("nav-btn") &&
-    active.dataset.nav !== state.view
+    active.dataset.nav !== navId
   ) {
     active.blur();
   }
@@ -864,9 +927,14 @@ function renderSongCard(
   const primary = matching[0] || primaryVersion(song, idol) || song;
   const versions = versionsOf(song);
   const percent = progressPercent(song);
+  const groupClass = idolGroupClass(primary.song?.type);
   const card = el("article", { class: `song-card${compact ? " song-list-card" : ""}` },
     el("button", { class: "song-open", type: "button", onclick: () => navigate("read", { file: primary.file }) }, [
-      el("div", { class: "song-name", lang: "ja", text: bundleLabel(primary) }),
+      el("div", { class: "song-head-row" }, [
+        groupClass ? el("span", { class: `idol-group ${groupClass} idol-emblem-wrap idol-emblem-wrap--sm`, "aria-hidden": "true" },
+          el("span", { class: "idol-group__logo" })) : null,
+        el("div", { class: "song-name", lang: "ja", text: bundleLabel(primary) }),
+      ]),
       el("div", { class: "song-sub", text: [primary.song?.type, CAST_TYPES[castType(primary)], `${versions.length} 个歌词版本`].filter(Boolean).join(" · ") }),
       el("div", { class: "song-sub song-cast", text: `默认演唱：${singerSummary(primary)}` }),
       idol ? el("span", { class: "pill", text: `${primary.song?.default_singers?.find((singer) => singer.code === idol)?.name_zh || "所选偶像"}参与演唱` }) : null,
@@ -2262,6 +2330,11 @@ function bindEvents(): () => void {
       if (getThemePreference() === "system") applyThemePreference("system");
     });
   }
+  listen(window, "storage", (event) => {
+    if (event instanceof StorageEvent && event.key === THEME_STORAGE_KEY) {
+      applyThemePreference(getThemePreference());
+    }
+  });
 
   listen($("lightbox-mode-compare"), "click", () =>
     setLightboxMode("compare"));

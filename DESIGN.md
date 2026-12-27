@@ -1,46 +1,53 @@
-# DESIGN.md — 765PRO Live Theater Editorial Visual System
+# DESIGN.md — MLTD Official Theater Visual System
 
-## 美学方向：765PRO Live Theater Editorial
+## 美学方向：剧场官方站视觉体系（复用官网样式与组件）
 
-灵感源自舞台演出节目单（剧场场刊）与幕后审校台账的结合：
-- **日间模式（Stage Program Ivory）** 以柔和温暖的场刊米白为纸面基底，减少长时间对照日文原文与中文译文的视觉眩光，突出剧场深茜红品牌主色与清晰的数据排版层级。
-- **夜间模式（Backstage Charcoal）** 采用低反射剧场后台炭灰与墨黑层级，保持歌词与剧本台词在高可读度下平静呈现，杜绝高饱和霓虹紫或刺眼荧光发光特效。
+查阅站直接复用《偶像大师 百万现场 剧场时光》官网现有组件与样式体系（与 `MLTDLocalServer` 同源），全部资源随站本地打包，**运行时零流量发往官网或 Google Fonts**：
 
-## 色彩令牌（Light & Dark，全状态 WCAG AA ≥ 4.5:1）
+- **级联层架构**：`src/styles/layers.css` 显式声明 `@layer fallback, official, app;`；`src/official/share.css` 运行于 `@layer official`；`src/app.css` 在 `@layer fallback` 提供断链兜底，在 `@layer app` 安全中和官网全局 reset（`font-size: 62.5%`、`img { width: 100%; pointer-events: none; }`、`:focus { outline: 0; }`）并完成查阅站模块与暗色模式适配。
+- **复用官网核心组件**：
+  - 剧场暗红菱格星芒背景（`.common-bg` / `.common-bg__mask` / `.common-bg__blink`）
+  - 剧场子页横幅顶栏（`.common-header` + `.system-header__bg` / `.story-header__bg` + `.header-logo` + 金色丝带 `.common-h1`）
+  - 剧场跑马灯泡分割条（`.common-line` / `.common-line__dot`）
+  - 金色胶囊导航栏（`.system-navi` / `.system-navi__item--btn`）
+  - 四角星芒羊皮纸主面板与交替色带（`.system-block` / `.system-details__block`）、点线标题（`.system-h2`）与深红双星小标题（`.system-h3`）
+  - 告知框（`.announce-block`，用于致命错误回退）
+  - 官网金/黑位图按钮（`.common-button.button-gold` / `.btn-official-blk` / `.btn-official-blk--rect`）
+  - 偶像三大属性微徽章（`.idol-group.g1/g2/g3 .idol-group__logo`：Princess / Fairy / Angel）
+  - 红星引导折叠面板（`<details class="disclosure-panel">` / `.song-versions` / `.song-singers`）
+  - 官网页脚导航（`.footer-navi` + `icon_blink.png.webp` 星形分隔）
 
-| 语义角色 | 浅色模式 | 深色模式 | 用途说明 |
+## 色彩令牌（Light & Backstage Dark，正文 WCAG AA ≥ 4.5:1）
+
+| 语义角色 | 浅色模式（Official Ivory） | 深色模式（Backstage Velvet） | 用途说明 |
 | --- | --- | --- | --- |
-| `--bg` | `#faf8f5` | `#111318` | 页面底色 |
-| `--surface` | `#ffffff` | `#181b22` | 卡片、工具栏、列表容器 |
-| `--surface-sunken` | `#f3efe8` | `#222631` | 统计底槽、缩略图底面、代码块 |
-| `--text` | `#18181b` | `#f4f4f6` | 主正文、译文、标题 |
-| `--text-muted` | `#52525b` | `#a1a8b8` | 次要元信息、标签（≥ 4.5:1） |
-| `--border` | `#e4dfd6` | `#2c3240` | 1px 结构细线分隔 |
-| `--primary` | `#b4234e` | `#ff7a9a` | 主色文字、链接、悬停高亮 |
-| `--primary-fill` | `#b4234e` | `#c82858` | 实心按钮/激活态背景（配 `#ffffff` 白字 ≥ 4.9:1） |
-| `--primary-tint` | `#fff1f4` | `#321a24` | 悬停底色、主动筛选项底色 |
-| `--accent` | `#0369a1` | `#7dd3fc` | 舞台宝蓝：多页标记、无需翻译、术语下划线 |
-| `--gold` | `#b45309` | `#fbbf24` | 舞台琥珀金：待确认数量与状态 |
-| `--success` | `#047857` | `#34d399` | 翡翠绿：已确认、可写状态 |
-| `--teal` | `#0f766e` | `#5eead4` | 深海青：缩略图派生徽章与嘉宾兜底色 |
-| `--danger` | `#b91c1c` | `#fca5a5` | 告警与危险操作 |
+| `--stage-bg-b` | `#cf000a` | `#54040a` | 剧场幕布底色 |
+| `--surface` | `#fff4d9` | `#1f1718` | 主羊皮纸面板 |
+| `--surface-stripe` | `#fae9c3` | `#261d1f` | 交替色带、弹窗头尾 |
+| `--surface-card` | `#fffdf7` | `#2b2123` | 内容卡片、表单输入框 |
+| `--surface-sunken` | `#f5e2b5` | `#35292b` | 进度槽、缩略图底面、代码块 |
+| `--border` / `--border-strong` | `#e3c586` / `#c9972e` | `#5c4524` / `#8f6b32` | 香槟金边框与分隔 |
+| `--text` | `#4d040d` | `#f7ecd6` | 主正文、译文、标题 |
+| `--text-secondary` | `#622227` | `#e2d2b5` | 日文原文、列表正文 |
+| `--text-muted` | `#744338` | `#c2b092` | 次要元信息、标签 |
+| `--primary` / `--primary-fill` | `#b00911` / `#cf000a` | `#ff8b94` / `#b80f1a` | 主色文字与实心强调 |
+| `--accent` | `#004ec7` | `#7db4ff` | 多页标记、无需翻译、术语下划线 |
+| `--gold` | `#8f5600` | `#f5c35e` | 待确认状态 |
+| `--success` | `#166534` | `#5cd694` | 已确认、可写状态 |
+| `--teal` | `#0f766e` | `#62e3d0` | 缩略图派生状态 |
+| `--danger` | `#9e1b18` | `#ff9994` | 告警与危险操作 |
 
-## 排版与空间系统
+## 官网位图按钮比例红线
 
-- **字体族**：`"Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif`；对日文原文节点统一设置 `lang="ja"`，兼顾平/片假名与日文汉字字形区分。
-- **数字对齐**：进度百分比、行号、页码、统计卡、资源数量全量启用 `font-variant-numeric: tabular-nums`。
-- **行宽与节奏**：阅读正文控制在舒适扫视宽度内，标题上方留白大于下方留白；使用 1px `--border` 边界与中性阴影偏移建立空间层次。
+所有官网位图按钮严禁使用 `background-size: 100% 100%`，必须使用 `background-size: contain` 并锁定素材原生宽高比，避免四角星形与虚线圆点拉伸变形：
 
-## 浏览器细节表面（Browser Surfaces）
+- `bg_btn_gold.png.webp`（`900×210`）→ `aspect-ratio: 30 / 7`
+- `bg_btn_blk.png.webp`（`690×160`）→ `aspect-ratio: 69 / 16`
+- `bg_btn_blk_pc.png.webp`（`600×90`）→ `aspect-ratio: 20 / 3`
 
-- **选中高亮（`::selection`）**：使用主色调柔和透明底配高对比前景色，不留默认系统蓝块。
-- **文本光标与下划线**：全局输入控件应用 `caret-color: var(--primary)`；链接统一 `text-underline-offset: 0.22em`。
-- **焦点环**：全部交互控件统一使用 `:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }`。
-- **无障碍与减弱动画**：包含跳过导航链接（`.skip-link`），对话框标注 `role="dialog" aria-modal="true"`，并在 `@media (prefers-reduced-motion: reduce)` 下关闭过渡动画。
+## 排版、主题同步与无障碍
 
-## 设计红线（Explicit Bans）
-
-1. **禁止任何紫色/靛蓝色系（如 `#7c3aed`、`#6d28d9`、`#4338ca`、`#eef2ff`、`#f5f3ff`）**。
-2. **禁止彩色发光阴影（无零偏移彩色光晕 `box-shadow`）**。
-3. **禁止重复条纹/棋盘渐变装饰（`repeating-conic-gradient` 等）**。
-4. **禁止无功能装饰的粗左侧彩条（`border-left: 3px`）、标题上方 eyebrow 标签、渐变文字、以及充当按钮图标的 Emoji 字符** —— 统一采用尺寸一致的 16×16 线性内联 SVG 图标。
+- **字体与数字**：中文优先 `Noto Sans SC` / `PingFang SC` / `Microsoft YaHei`，日文原文统一 `lang="ja"` 并兼容 `M PLUS 1p`；统计、页码、行号启用 `font-variant-numeric: tabular-nums`。
+- **主题切换**：`<meta name="color-scheme">` 与 `localStorage["mltd.theme"]`（`system` / `light` / `dark`）在首屏内联脚本与跨标签页 `storage` 事件中保持同步，防止主题闪烁。
+- **焦点与动画**：统一使用高对比度 `:focus-visible` 焦点环、跳过导航链接 `.skip-link`、当前页 `aria-current="page"` 标识，并在 `@media (prefers-reduced-motion: reduce)` 下关闭动画过渡。
+- **资产与隐私边界**：`src/official/` 中仅打包渲染必需的 22 个官网静态资源，经 Vite 相对路径哈希输出；`test/test_frontend_contract.mjs` 自动守门禁止出现官网域名、Google Fonts、`/relive/official/`、`@charset`、`@import` 与 `background-size: 100% 100%`。

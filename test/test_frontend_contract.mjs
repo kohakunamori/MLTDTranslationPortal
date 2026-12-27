@@ -148,6 +148,32 @@ ok("页面不再加载被删除的脚本", () => {
   for (const href of styles) assert.ok(existsSync(href.replace(/^\//, "")), `${href} 不存在`);
 });
 
+ok("Shell 与官方样式复用官网组件且零外发官方流量", () => {
+  const shell = readPublic("src/Shell.tsx");
+  for (const token of [
+    "common-bg",
+    "common-header",
+    "common-h1",
+    "common-line",
+    "system-navi",
+    "system-block",
+    "system-h2",
+    "system-h3",
+    "footer-navi",
+    "common-button button-gold",
+  ]) {
+    assert.ok(shell.includes(token), `Shell.tsx 缺少官网组件类：${token}`);
+  }
+  const officialCss = readPublic("src/official/share.css");
+  const appCss = readPublic("src/app.css");
+  assert.ok(officialCss.includes("@layer official"), "src/official/share.css 必须包含 @layer official");
+  for (const banned of ["idolmaster-official.jp", "fonts.googleapis.com", "/relive/official/", "@charset", "@import"]) {
+    assert.ok(!officialCss.toLowerCase().includes(banned.toLowerCase()), `src/official/share.css 不得包含 ${banned}`);
+    assert.ok(!appCss.toLowerCase().includes(banned.toLowerCase()), `src/app.css 不得包含 ${banned}`);
+  }
+  assert.equal(/background-size\s*:\s*100%\s+100%/i.test(appCss), false, "src/app.css 不得将官网按钮位图强行拉伸为 100% 100%");
+});
+
 // ------------------------------------------------------------------ 临时站点（真实生成的产物）
 
 const siteDir = mkdtempSync(join(tmpdir(), "portal-site-"));
@@ -526,9 +552,23 @@ try {
     const productionAssets = readdirSync(join(siteDir, "assets"));
     assert.ok(productionAssets.some((file) => file.endsWith(".js")), "production must include JavaScript");
     assert.ok(productionAssets.some((file) => file.endsWith(".css")), "production must include editorial CSS");
+    const builtCss = productionAssets
+      .filter((file) => file.endsWith(".css"))
+      .map((file) => readFileSync(join(siteDir, "assets", file), "utf8"))
+      .join("\n");
+    ok("构建产物 CSS 保留官网层级且无外站 URL 或按钮拉伸", () => {
+      assert.ok(builtCss.includes("@layer official"), "built CSS must include @layer official");
+      for (const banned of ["idolmaster-official.jp", "fonts.googleapis.com", "/relive/official/", "@charset", "@import"]) {
+        assert.ok(!builtCss.toLowerCase().includes(banned.toLowerCase()), `built CSS 不得包含 ${banned}`);
+      }
+      assert.equal(/background-size\s*:\s*100%\s+100%/i.test(builtCss), false, "built CSS 不得包含 background-size: 100% 100%");
+    });
     for (const file of productionAssets) {
       if (file.endsWith(".js")) targets.push(["/assets/" + file, "text/javascript"]);
       if (file.endsWith(".css")) targets.push(["/assets/" + file, "text/css"]);
+      if (file.endsWith(".webp")) targets.push(["/assets/" + file, "image/webp"]);
+      if (file.endsWith(".png")) targets.push(["/assets/" + file, "image/png"]);
+      if (/\.(jpe?g)$/i.test(file)) targets.push(["/assets/" + file, "image/jpeg"]);
     }
     for (const category of portal.categories) targets.push([`/data/catalogue/${category.id}.json`, "application/json"]);
     for (const category of portal.categories) {
